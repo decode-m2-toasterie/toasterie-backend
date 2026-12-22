@@ -158,3 +158,84 @@ test("référentiels : tous lisent, seul l'admin crée", async () => {
   const list = await call("GET", "/referentials/categories", {token: tokens.employee});
   assert.ok(list.body.items.some((i: {id: string}) => i.id === "surgeles"));
 });
+
+test("stock : liste filtrée, détail et refus", async () => {
+  const token = tokens.employee;
+  const list = await call("GET", "/stock?siteId=magasin&productId=far-065", {token});
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.items.map((s: {id: string}) => s.id), ["magasin_far-065"]);
+  assert.ok((await call("GET", "/stock", {token})).body.items.length >= 12);
+
+  const one = await call("GET", "/stock/hangar_far-065", {token: tokens.manager});
+  assert.equal(one.status, 200);
+  assert.equal(one.body.quantity, 120);
+  for (const path of ["/stock/hangar_absent", "/stock/a%2Fb"]) {
+    assert.equal((await call("GET", path, {token})).status, 404);
+  }
+  assert.equal((await call("GET", "/stock", {token: tokens.admin})).status, 403);
+  assert.equal((await call("GET", "/stock")).status, 401);
+});
+
+test("historique : du plus récent au plus ancien, 50 par page", async () => {
+  const token = tokens.employee;
+  const db = getFirestore();
+  const batch = db.batch();
+  for (let i = 0; i < 55; i++) {
+    // Deux mouvements par date : la pagination ne doit ni en sauter ni en répéter.
+    batch.set(db.doc(`movements/page-${i}`), {
+      siteId: "hangar", productId: "page-001", type: "entry", delta: 1, before: i, after: i + 1,
+      source: "sensor", fingerprint: "interne", createdAt: new Date(2026, 0, 1, 0, Math.floor(i / 2)),
+    });
+  }
+  await batch.commit();
+
+  const path = "/stock/movements?siteId=hangar&productId=page-001&source=sensor";
+  const first = await call("GET", path, {token});
+  assert.equal(first.status, 200);
+  assert.equal(first.body.items.length, 50);
+  assert.equal(first.body.items[0].after, 55);
+  assert.equal(first.body.items[0].fingerprint, undefined);
+  const second = await call("GET", `${path}&cursor=${first.body.nextCursor}`, {token});
+  assert.equal(second.body.items.length, 5);
+  assert.equal(second.body.nextCursor, null);
+  const ids = [...first.body.items, ...second.body.items].map((m: {id: string}) => m.id);
+  assert.equal(new Set(ids).size, 55);
+
+  assert.equal((await call("GET", "/stock/movements?cursor=absent", {token})).status, 422);
+  assert.equal((await call("GET", "/stock/movements", {token: tokens.admin})).status, 403);
+});
+
+test("mouvement : cinq sorties simultanées, rejeu, stock insuffisant", async () => {
+  const token = tokens.employee;
+  const move = (body: object, key: string = crypto.randomUUID(), as = token) =>
+    call("POST", "/stock/movements", {token: as, body, headers: {"Idempotency-Key": key}});
+  const quantity = async () => (await call("GET", "/stock/hangar_sei-001", {token})).body.quantity;
+  const out = {siteId: "hangar", productId: "sei-001", type: "workshop_out", quantity: 0.1};
+
+  const five = await Promise.all(Array.from({length: 5}, () => move(out)));
+  assert.deepEqual(five.map((r) => r.status), [201, 201, 201, 201, 201]);
+  assert.equal(await quantity(), 89.5);
+
+  const key = crypto.randomUUID();
+  const first = await move({...out, type: "entry", quantity: 10}, key, tokens.manager);
+  assert.equal(first.status, 201);
+  assert.equal(first.body.id, key);
+  assert.equal(first.body.after, 99.5);
+  assert.equal(first.body.fingerprint, undefined);
+  const replay = await move({...out, type: "entry", quantity: 10}, key, tokens.manager);
+  assert.deepEqual(replay.body, first.body);
+  const reused = await move({...out, quantity: 1}, key, tokens.manager);
+  assert.equal(reused.status, 409);
+  assert.equal(reused.body.error.code, "idempotency_key_reused");
+  assert.equal(await quantity(), 99.5);
+
+  const tooMuch = await move({...out, type: "loss", quantity: 1000});
+  assert.equal(tooMuch.status, 409);
+  assert.equal(tooMuch.body.error.code, "insufficient_stock");
+  assert.equal((await move({...out, productId: "absent"})).status, 404);
+  assert.equal((await move({...out, productId: "a/b"})).status, 404);
+  assert.equal((await move(out, "a/b")).status, 422);
+  assert.equal((await move(out, crypto.randomUUID(), tokens.admin)).status, 403);
+  assert.equal((await move(out, crypto.randomUUID(), "faux")).status, 401);
+  assert.equal(await quantity(), 99.5);
+});

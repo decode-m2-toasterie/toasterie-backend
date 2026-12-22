@@ -7,7 +7,7 @@ Rôles : claim `role` du jeton Firebase (`employee`, `manager`, `admin`).
 |---|---|
 | `products/{productId}` | `reference`, `name`, `barcode`, `category`, `unit`, `location`, `usage`, `season`, `active`, `createdAt`, `updatedAt` |
 | `stock/{siteId}_{productId}` | `siteId`, `productId`, `productName`, `category`, `unit`, `location`, `active`, `quantity`, `minStock`, `reorderPoint`, `defaultOrderQuantity`, `updatedAt` |
-| `movements/{Idempotency-Key}` | `siteId`, `productId`, `type`, `quantity` ou `quantityAfter`, `delta`, `before`, `after`, `reason`, `comment`, `source`, `actorUid`, `createdAt` |
+| `movements/{Idempotency-Key}` | `siteId`, `productId`, `type`, `quantity` ou `quantityAfter`, `delta`, `before`, `after`, `reason`, `comment`, `source`, `actorUid`, `fingerprint` (interne, détecte une clé réutilisée), `createdAt` |
 | `referentials/{kind}/items/{id}` | `label` ; `kind` = `categories`, `units`, `locations` |
 | `alerts/low-stock_{stockId}` | écrit par `onStockWritten` (à venir) |
 

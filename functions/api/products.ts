@@ -7,7 +7,7 @@ const SITES = ["hangar", "magasin"];
 const db = () => getFirestore();
 
 /** Refuse tout identifiant qui ne peut pas venir d'une référence (« a/b » changerait de chemin). */
-function productId(id: unknown): string {
+export function productId(id: unknown): string {
   if (typeof id !== "string" || !/^[a-z0-9-]{1,40}$/.test(id)) throw new ApiError(404, "not_found");
   return id;
 }

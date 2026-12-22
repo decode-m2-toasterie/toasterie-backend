@@ -7,6 +7,7 @@ import {bearerAuth} from "./auth";
 import {ApiError, errorHandler} from "./errors";
 import {products} from "./products";
 import {referentials} from "./referentials";
+import {stock} from "./stock";
 
 if (getApps().length === 0) {
   initializeApp();
@@ -34,7 +35,7 @@ router.get("/me", (req, res) => {
   const {uid, email, role} = req.user!; // posé par bearerAuth
   res.json({id: uid, email, role});
 });
-app.use(BASE_PATH, router, products, referentials);
+app.use(BASE_PATH, router, products, referentials, stock);
 
 // Route décrite dans le contrat, mais pas encore codée.
 app.use((req, res, next) => next(new ApiError(501, "not_implemented")));
