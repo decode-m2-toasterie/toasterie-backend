@@ -1,0 +1,979 @@
+openapi: 3.0.3
+info:
+  title: Toasterie API (brouillon)
+  version: 0.2.0
+  description: |
+    Brouillon de contrat d'API Tech Lead. Non co-signé : le contrat d'interface
+    avec l'équipe NoCode ne sera figé qu'au jalon J3.
+    Chaque opération porte un tag = groupe de pages Figma (voir `x-figma-group`).
+    Les routes marquées `x-nocode: true` touchent le référentiel NoCode ou la centrale.
+    Les routes marquées `x-statut: en-attente-nocode` sont en attente des NoCode :
+    ne pas les développer pour l'instant (commandes, livraisons, notifications,
+    fournisseurs, dépenses, synchronisation du référentiel, centrale).
+    Champs en attente aussi : `Product.negotiatedPrice`, et dans `DashboardSummary`
+    `stockValue`, `ordersInProgress`, `ordersLate`.
+    Périmètre actuel : gestion des stocks.
+    Connexion, déconnexion et mot de passe oublié passent par le SDK Firebase Auth, sans route d'API.
+    Rôles (`x-roles`) : manager = gérant, employee = employé, admin = administrateur.
+    Sites : `hangar` et `magasin`. Un stock et des seuils par produit et par site.
+servers:
+  - url: https://europe-west9-ps-toasterie.cloudfunctions.net/api
+    description: "Production (pas encore déployée). En local : http://127.0.0.1:5001/demo-toasterie/europe-west9/api"
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    x-figma-group: Connexion (pages uniques, public)
+  - name: Compte
+    x-figma-group: Compte & Réglages, RGPD
+  - name: Dashboard
+    x-figma-group: Dashboard d'accueil
+  - name: Commandes
+    x-figma-group: Famille Commandes
+  - name: Livraisons
+    x-figma-group: Famille Commandes (suivi) + Mobile Terrain (réception)
+  - name: Stock
+    x-figma-group: Famille Stock
+  - name: Seuils
+    x-figma-group: Famille Stock (seuils) + Admin (paramètres réappro)
+  - name: Produits
+    x-figma-group: Famille Produits
+  - name: Capteurs
+    x-figma-group: Famille Capteurs (Angle A)
+  - name: Fournisseurs
+    x-figma-group: Famille Fournisseurs
+  - name: Notifications
+    x-figma-group: Famille Notifications
+  - name: Analyse
+    x-figma-group: Dépenses par période, Analyse prédictive
+  - name: Admin
+    x-figma-group: Admin (comptes, référentiels, audit)
+  - name: Webhooks
+    x-figma-group: Intégrations (hors maquettes)
+
+paths:
+  # ---------- Auth ----------
+  /signup:
+    post:
+      tags: [Auth]
+      summary: Création de compte (rôle par défaut selon invitation)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, inviteToken]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, format: password}
+                inviteToken: {type: string}
+      responses:
+        "201": {description: Compte créé}
+        "403": {description: Invitation absente ou expirée}
+
+  # ---------- Compte ----------
+  /me:
+    get:
+      tags: [Compte]
+      summary: Profil de l'utilisateur connecté (rôle, préférences)
+      x-roles: [manager, employee, admin]
+      responses:
+        "200": {description: Profil, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    patch:
+      tags: [Compte]
+      summary: Modifier préférences (notifications, accessibilité)
+      x-roles: [manager, employee, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UserPreferences"}
+      responses:
+        "200": {description: Profil mis à jour}
+  /me/export:
+    get:
+      # RGPD : export ; la suppression est DELETE /me (ci-dessous)
+      tags: [Compte]
+      summary: Export des données personnelles (RGPD)
+      x-roles: [manager, employee, admin]
+      responses:
+        "200": {description: Archive JSON des données}
+
+  /me/delete:
+    post:
+      tags: [Compte]
+      summary: Suppression du compte et des données personnelles (RGPD), à confirmer
+      x-roles: [manager, employee, admin]
+      responses:
+        "204": {description: Supprimé}
+
+  # ---------- Dashboard ----------
+  /dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Indicateurs d'accueil (valeur stock, alertes, commandes en cours/retard)
+      x-roles: [manager, employee, admin]
+      responses:
+        "200": {description: Indicateurs, content: {application/json: {schema: {$ref: "#/components/schemas/DashboardSummary"}}}}
+
+  # ---------- Commandes ----------
+  /commands:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Commandes]
+      summary: Liste des commandes (filtres statut, fournisseur, période)
+      x-roles: [manager, employee]
+      parameters:
+        - {$ref: "#/components/parameters/Status"}
+        - {$ref: "#/components/parameters/Page"}
+      responses:
+        "200": {description: Liste paginée}
+    post:
+      x-statut: en-attente-nocode
+      tags: [Commandes]
+      summary: Créer une commande (brouillon, manuelle)
+      x-roles: [manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/OrderInput"}
+      responses:
+        "201": {description: Brouillon créé}
+  /commands/proposals:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Commandes]
+      summary: Proposition de commande générée depuis les alertes de seuil
+      x-roles: [manager]
+      responses:
+        "200": {description: Lignes proposées}
+  /commands/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      x-statut: en-attente-nocode
+      tags: [Commandes]
+      summary: Détail d'une commande (statut, lignes, historique)
+      x-roles: [manager, employee]
+      responses:
+        "200": {description: Commande, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      x-statut: en-attente-nocode
+      tags: [Commandes]
+      summary: Modifier un brouillon (lignes, quantités)
+      x-roles: [manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/OrderInput"}
+      responses:
+        "200": {description: Modifié}
+        "409": {description: Statut non modifiable}
+  /commands/{id}/send:
+    post:
+      x-statut: en-attente-nocode
+      tags: [Commandes]
+      summary: Valider et envoyer à la centrale d'achat (idempotent via Idempotency-Key)
+      x-roles: [manager]
+      x-nocode: true
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      responses:
+        "202": {description: Transmise à la centrale}
+        "409": {description: Transition non autorisée}
+  /commands/{id}/cancel:
+    post:
+      x-statut: en-attente-nocode
+      tags: [Commandes]
+      summary: Annuler la commande
+      x-roles: [manager]
+      responses:
+        "200": {description: Annulée}
+        "409": {description: Transition non autorisée}
+
+  # ---------- Livraisons (suivi + réception terrain) ----------
+  /deliveries:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Livraisons]
+      summary: Livraisons attendues ou en cours (filtre statut, retard)
+      x-roles: [manager, employee]
+      parameters:
+        - {$ref: "#/components/parameters/Status"}
+        - {name: late, in: query, schema: {type: boolean}}
+      responses:
+        "200": {description: Liste}
+  /deliveries/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      x-statut: en-attente-nocode
+      tags: [Livraisons]
+      summary: Suivi d'une livraison (date prévue, événements de transport, retard détecté)
+      x-roles: [manager, employee]
+      responses:
+        "200": {description: Livraison, content: {application/json: {schema: {$ref: "#/components/schemas/Delivery"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /deliveries/{id}/receptions:
+    post:
+      x-statut: en-attente-nocode
+      tags: [Livraisons]
+      summary: Réception ligne à ligne (quantités reçues, écarts, motif). Statut → partielle ou reçue
+      x-roles: [employee]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReceptionInput"}
+      responses:
+        "201": {description: "Réception enregistrée, mouvements de stock créés"}
+        "409": {description: Livraison déjà clôturée}
+  /receptions/scan:
+    post:
+      x-statut: en-attente-nocode
+      tags: [Livraisons]
+      summary: Résolution d'un code-barres ou QR scanné vers une ligne de livraison
+      x-roles: [employee]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                deliveryId: {type: string}
+                code: {type: string, description: code-barres ou QR}
+      responses:
+        "200": {description: Ligne trouvée}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  # ---------- Stock ----------
+  /stock:
+    get:
+      tags: [Stock]
+      summary: Niveau de stock par article et par site
+      x-roles: [manager, employee]
+      parameters:
+        - {$ref: "#/components/parameters/SiteQuery"}
+        - {name: productId, in: query, schema: {type: string}}
+      responses:
+        "200": {description: Niveaux, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: "#/components/schemas/Stock"}}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /stock/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [Stock]
+      summary: Niveau de stock d'un article sur un site (id = siteId_productId)
+      x-roles: [manager, employee]
+      responses:
+        "200": {description: Niveau, content: {application/json: {schema: {$ref: "#/components/schemas/Stock"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /stock/movements:
+    get:
+      tags: [Stock]
+      summary: Historique des mouvements, du plus récent au plus ancien
+      x-roles: [manager, employee]
+      parameters:
+        - {$ref: "#/components/parameters/SiteQuery"}
+        - {name: productId, in: query, schema: {type: string}}
+        - {name: source, in: query, schema: {type: string, enum: [sensor, user]}}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200": {description: "Mouvements, 50 par page", content: {application/json: {schema: {type: object, required: [items, nextCursor], properties: {items: {type: array, items: {$ref: "#/components/schemas/StockMovement"}}, nextCursor: {type: string, nullable: true}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/Invalid"}
+    post:
+      tags: [Stock]
+      summary: Entrée, sortie de production ou perte
+      x-roles: [manager, employee]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StockMovementInput"}
+      responses:
+        "201": {description: Mouvement créé (ou déjà créé avec la même clé), content: {application/json: {schema: {$ref: "#/components/schemas/StockMovement"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /stock/adjustments:
+    post:
+      tags: [Stock]
+      summary: Ajustement d'inventaire (motif obligatoire)
+      x-roles: [manager, employee]
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StockAdjustmentInput"}
+      responses:
+        "201": {description: Ajustement créé (ou déjà créé avec la même clé), content: {application/json: {schema: {$ref: "#/components/schemas/StockMovement"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/Invalid"}
+
+  # ---------- Seuils & réapprovisionnement ----------
+  /products/{id}/thresholds:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [Seuils]
+      summary: Seuils du produit sur un site
+      x-roles: [manager, admin]
+      parameters:
+        - {$ref: "#/components/parameters/Site"}
+      responses:
+        "200": {description: Paramètres, content: {application/json: {schema: {$ref: "#/components/schemas/Threshold"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+    put:
+      tags: [Seuils]
+      summary: Modifier les seuils du produit sur un site
+      x-roles: [manager, admin]
+      parameters:
+        - {$ref: "#/components/parameters/Site"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Threshold"}
+      responses:
+        "200": {description: Enregistré, content: {application/json: {schema: {$ref: "#/components/schemas/Threshold"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+
+  # ---------- Produits ----------
+  /products:
+    get:
+      tags: [Produits]
+      summary: Catalogue produits
+      x-roles: [manager, employee, admin]
+      parameters:
+        - {name: active, in: query, schema: {type: boolean}}
+      responses:
+        "200": {description: Catalogue, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: "#/components/schemas/Product"}}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Produits]
+      summary: Créer un produit (crée aussi ses stocks à zéro sur les deux sites)
+      x-roles: [manager, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProductInput"}
+      responses:
+        "201": {description: Créé, content: {application/json: {schema: {$ref: "#/components/schemas/Product"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /products/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [Produits]
+      summary: Détail produit
+      x-roles: [manager, employee, admin]
+      responses:
+        "200": {description: Produit, content: {application/json: {schema: {$ref: "#/components/schemas/Product"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Produits]
+      summary: Modifier une fiche produit (hors tarif, géré par NoCode)
+      x-roles: [manager, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProductPatch"}
+      responses:
+        "200": {description: Modifié, content: {application/json: {schema: {$ref: "#/components/schemas/Product"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+
+  # ---------- Capteurs (Angle A) ----------
+  /sensors:
+    get:
+      tags: [Capteurs]
+      summary: Liste des capteurs et état (en ligne, hors ligne)
+      x-roles: [manager, admin]
+      responses:
+        "200": {description: Capteurs}
+    post:
+      tags: [Capteurs]
+      summary: Ajouter un capteur
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SensorInput"}
+      responses:
+        "201": {description: Ajouté}
+  /sensors/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [Capteurs]
+      summary: Détail capteur (dernière mesure, statut)
+      x-roles: [manager, admin]
+      responses:
+        "200": {description: Capteur}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Capteurs]
+      summary: Modifier un capteur (affectation, libellé)
+      x-roles: [admin]
+      responses:
+        "200": {description: Modifié}
+  /sensors/{id}/readings:
+    post:
+      tags: [Capteurs]
+      summary: Ingestion d'une mesure (flux simulé)
+      x-roles: [Capteur]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Reading"}
+      responses:
+        "202": {description: Acceptée}
+  /sensors/{id}/measurements:
+    get:
+      tags: [Capteurs]
+      summary: Courbe des mesures, avec indicateur des données aberrantes ou manquantes
+      x-roles: [manager, admin]
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+      responses:
+        "200": {description: Mesures et qualité}
+
+  # ---------- Fournisseurs ----------
+  /suppliers:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Fournisseurs]
+      summary: Liste des fournisseurs (référentiel NoCode)
+      x-roles: [manager]
+      x-nocode: true
+      responses:
+        "200": {description: Fournisseurs}
+  /suppliers/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      x-statut: en-attente-nocode
+      tags: [Fournisseurs]
+      summary: Détail fournisseur
+      x-roles: [manager]
+      responses:
+        "200": {description: Fournisseur}
+  /suppliers/{id}/catalog:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Fournisseurs]
+      summary: Catalogue négocié (tarifs en vigueur, minimums, délais)
+      x-roles: [manager]
+      x-nocode: true
+      responses:
+        "200": {description: Catalogue}
+  /suppliers/{id}/performance:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Fournisseurs]
+      summary: Délai moyen, retards, fiabilité des livraisons
+      x-roles: [manager]
+      responses:
+        "200": {description: Indicateurs, content: {application/json: {schema: {$ref: "#/components/schemas/SupplierPerformance"}}}}
+
+  # ---------- Notifications ----------
+  /notifications:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Notifications]
+      summary: Centre d'alertes (seuil, retard livraison, capteur, température)
+      x-roles: [manager, employee]
+      parameters:
+        - {name: type, in: query, schema: {type: string, enum: [low_stock, late_delivery, sensor_offline, sensor_reconnected, temperature]}}
+        - {name: unread, in: query, schema: {type: boolean}}
+      responses:
+        "200": {description: Alertes}
+  /notifications/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      x-statut: en-attente-nocode
+      tags: [Notifications]
+      summary: Détail d'une alerte
+      x-roles: [manager, employee]
+      responses:
+        "200": {description: Alerte}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      x-statut: en-attente-nocode
+      tags: [Notifications]
+      summary: Marquer lue ou traitée
+      x-roles: [manager, employee]
+      responses:
+        "200": {description: Mise à jour}
+  /notifications/devices:
+    post:
+      x-statut: en-attente-nocode
+      tags: [Notifications]
+      summary: Enregistrer le token push (FCM) de l'appareil
+      x-roles: [manager, employee, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, platform]
+              properties:
+                token: {type: string}
+                platform: {type: string, enum: [android, ios, web]}
+      responses:
+        "201": {description: Enregistré}
+
+  # ---------- Analyse ----------
+  /expenses:
+    get:
+      x-statut: en-attente-nocode
+      tags: [Analyse]
+      summary: Dépenses par période, par fournisseur et par catégorie
+      x-roles: [manager]
+      parameters:
+        - {name: granularity, in: query, schema: {type: string, enum: [week, month, year]}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Dépenses}
+  /consumptions:
+    get:
+      tags: [Analyse]
+      summary: Consommations et pertes (objectif 4 %), à partir des capteurs 4 à 7
+      x-roles: [manager]
+      responses:
+        "200": {description: Consommations et pertes}
+  /forecasts:
+    get:
+      tags: [Analyse]
+      summary: Prévision de la demande, points de commande recommandés, comparaison au réel
+      x-roles: [manager]
+      parameters:
+        - {name: productId, in: query, schema: {type: string}}
+      responses:
+        "200": {description: Prévisions}
+
+  # ---------- Admin ----------
+  /users:
+    get:
+      tags: [Admin]
+      summary: Gestion des comptes (RBAC)
+      x-roles: [admin]
+      responses:
+        "200": {description: Comptes}
+  /users/invite:
+    post:
+      tags: [Admin]
+      summary: Inviter un membre (rôle manager, employee ou admin)
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: {type: string, format: email}
+                role: {type: string, enum: [manager, employee, admin]}
+      responses:
+        "201": {description: Invitation envoyée}
+  /users/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    patch:
+      tags: [Admin]
+      summary: Changer le rôle ou désactiver le compte
+      x-roles: [admin]
+      responses:
+        "200": {description: Modifié}
+  /referentials/sync:
+    post:
+      x-statut: en-attente-nocode
+      tags: [Admin]
+      summary: Synchronisation manuelle du référentiel NoCode (Supabase)
+      x-roles: [admin]
+      x-nocode: true
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      responses:
+        "202": {description: Synchronisation lancée}
+  /referentials/{kind}:
+    parameters:
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [categories, units, locations]}}
+    get:
+      tags: [Admin]
+      summary: Catégories, unités de mesure ou emplacements de stockage
+      x-roles: [manager, employee, admin]
+      responses:
+        "200": {description: Liste, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: "#/components/schemas/Referential"}}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      tags: [Admin]
+      summary: Créer une entrée de référentiel
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReferentialInput"}
+      responses:
+        "201": {description: Créé, content: {application/json: {schema: {$ref: "#/components/schemas/Referential"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /audit:
+    get:
+      tags: [Admin]
+      summary: Journal d'audit (sync API/webhooks, accès sensibles)
+      x-roles: [admin]
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [ok, error, retry]}}
+      responses:
+        "200": {description: Journal}
+
+  # ---------- Webhooks (intégrations) ----------
+  /webhooks/centrale:
+    post:
+      x-statut: en-attente-nocode
+      tags: [Webhooks]
+      summary: Événements de la centrale (accusé, rupture, livraison partielle, transport)
+      security:
+        - webhookSignature: []
+      x-nocode: true
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CentraleEvent"}
+      responses:
+        "202": {description: Accepté}
+        "401": {description: Signature invalide}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID token
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+    Status:
+      name: status
+      in: query
+      schema: {type: string}
+    Site:
+      name: siteId
+      in: query
+      required: true
+      schema: {$ref: "#/components/schemas/SiteId"}
+    SiteQuery:
+      name: siteId
+      in: query
+      schema: {$ref: "#/components/schemas/SiteId"}
+    Cursor:
+      name: cursor
+      in: query
+      description: Valeur de nextCursor de la page précédente
+      schema: {type: string}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID généré par le client, réutilisé à l'identique en cas de nouvel envoi
+      schema: {type: string, format: uuid}
+    Page:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 1, default: 1}
+  responses:
+    Unauthorized:
+      description: Non authentifié
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+    Forbidden:
+      description: Rôle insuffisant
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+    NotFound:
+      description: Ressource introuvable
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+    Conflict:
+      description: Conflit (déjà existant, stock insuffisant, clé d'idempotence réutilisée)
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+    Invalid:
+      description: Données invalides
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string, example: insufficient_stock}
+            message: {type: string, example: Stock insuffisant}
+    SiteId:
+      type: string
+      enum: [hangar, magasin]
+    User:
+      type: object
+      properties:
+        id: {type: string}
+        email: {type: string, format: email}
+        role: {type: string, enum: [manager, employee, admin]}
+        preferences: {$ref: "#/components/schemas/UserPreferences"}
+    UserPreferences:
+      type: object
+      properties:
+        pushNotifications: {type: boolean}
+        emailNotifications: {type: boolean}
+        highContrast: {type: boolean}
+        fontScale: {type: number}
+    DashboardSummary:
+      type: object
+      properties:
+        stockValue: {type: number}
+        lowStockCount: {type: integer}
+        ordersInProgress: {type: integer}
+        ordersLate: {type: integer}
+    Product:
+      type: object
+      required: [id, reference, name, category, unit, location, active]
+      properties:
+        id: {type: string}
+        reference: {type: string}
+        name: {type: string}
+        barcode: {type: string, nullable: true}
+        category: {type: string}
+        unit: {type: string}
+        location: {type: string}
+        usage: {type: string, nullable: true}
+        season: {type: string, nullable: true}
+        active: {type: boolean}
+        negotiatedPrice: {type: number, description: "En attente NoCode. Lecture seule, issu de Supabase"}
+    ProductInput:
+      type: object
+      additionalProperties: false
+      required: [reference, name, category, unit, location]
+      properties:
+        reference: {type: string, pattern: "^[A-Za-z0-9-]{1,40}$", description: Devient l'identifiant en minuscules}
+        name: {type: string, minLength: 1, maxLength: 120}
+        barcode: {type: string, nullable: true, maxLength: 64}
+        category: {type: string}
+        unit: {type: string}
+        location: {type: string}
+        usage: {type: string, nullable: true, maxLength: 120}
+        season: {type: string, nullable: true, maxLength: 60}
+        active: {type: boolean, default: true}
+    ProductPatch:
+      type: object
+      description: La référence et l'unité ne changent pas (l'historique en dépend)
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        barcode: {type: string, nullable: true, maxLength: 64}
+        category: {type: string}
+        location: {type: string}
+        usage: {type: string, nullable: true, maxLength: 120}
+        season: {type: string, nullable: true, maxLength: 60}
+        active: {type: boolean}
+    Threshold:
+      type: object
+      description: reorderPoint (seuil de rappel) doit être supérieur ou égal à minStock (seuil limite)
+      additionalProperties: false
+      required: [minStock, reorderPoint, defaultOrderQuantity]
+      properties:
+        minStock: {type: number, minimum: 0}
+        reorderPoint: {type: number, minimum: 0}
+        defaultOrderQuantity: {type: number, minimum: 0}
+    Stock:
+      type: object
+      required: [id, siteId, productId, productName, category, unit, location, active, quantity, minStock, reorderPoint, defaultOrderQuantity, updatedAt]
+      properties:
+        id: {type: string, example: hangar_far-065}
+        siteId: {$ref: "#/components/schemas/SiteId"}
+        productId: {type: string}
+        productName: {type: string}
+        category: {type: string}
+        unit: {type: string}
+        location: {type: string}
+        active: {type: boolean}
+        quantity: {type: number, minimum: 0}
+        minStock: {type: number, nullable: true}
+        reorderPoint: {type: number, nullable: true}
+        defaultOrderQuantity: {type: number, nullable: true}
+        updatedAt: {type: string, format: date-time}
+    StockMovementInput:
+      type: object
+      additionalProperties: false
+      required: [siteId, productId, quantity, type]
+      properties:
+        siteId: {$ref: "#/components/schemas/SiteId"}
+        productId: {type: string}
+        quantity: {type: number, minimum: 0, exclusiveMinimum: true}
+        type: {type: string, enum: [workshop_out, loss, entry]}
+        comment: {type: string, maxLength: 500}
+    StockAdjustmentInput:
+      type: object
+      additionalProperties: false
+      required: [siteId, productId, quantityAfter, reason]
+      properties:
+        siteId: {$ref: "#/components/schemas/SiteId"}
+        productId: {type: string}
+        quantityAfter: {type: number, minimum: 0}
+        reason: {type: string, enum: [breakage, loss, expiry, count]}
+        comment: {type: string, maxLength: 500}
+    StockMovement:
+      type: object
+      required: [id, siteId, productId, type, delta, before, after, source, createdAt]
+      properties:
+        id: {type: string}
+        siteId: {$ref: "#/components/schemas/SiteId"}
+        productId: {type: string}
+        type: {type: string, enum: [workshop_out, loss, entry, adjustment]}
+        delta: {type: number, description: Négatif pour une sortie ou une perte}
+        before: {type: number}
+        after: {type: number}
+        reason: {type: string, nullable: true}
+        comment: {type: string, nullable: true}
+        source: {type: string, enum: [sensor, user]}
+        actorUid: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+    Referential:
+      type: object
+      required: [id, label]
+      properties:
+        id: {type: string}
+        label: {type: string}
+    ReferentialInput:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label: {type: string, minLength: 1, maxLength: 60}
+    OrderInput:
+      type: object
+      required: [supplierId, lines]
+      properties:
+        supplierId: {type: string}
+        lines:
+          type: array
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: {type: string}
+              quantity: {type: number}
+    Order:
+      allOf:
+        - {$ref: "#/components/schemas/OrderInput"}
+        - type: object
+          properties:
+            id: {type: string}
+            status: {type: string, enum: [draft, sent, confirmed, shipped, partially_received, received, closed, cancelled]}
+            expectedDate: {type: string, format: date}
+    Delivery:
+      type: object
+      properties:
+        id: {type: string}
+        orderId: {type: string}
+        status: {type: string, enum: [expected, shipped, partially_received, received, late]}
+        expectedDate: {type: string, format: date}
+        transportEvents:
+          type: array
+          items:
+            type: object
+            properties:
+              at: {type: string, format: date-time}
+              label: {type: string}
+    ReceptionInput:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          items:
+            type: object
+            required: [lineId, receivedQuantity]
+            properties:
+              lineId: {type: string}
+              receivedQuantity: {type: number}
+              reason: {type: string, description: Obligatoire si écart}
+    SupplierPerformance:
+      type: object
+      properties:
+        averageLeadTimeDays: {type: number}
+        lateDeliveries: {type: integer}
+        reliabilityScore: {type: number}
+    SensorInput:
+      type: object
+      required: [type, label]
+      properties:
+        type: {type: string, enum: [weight, temperature, humidity, rfid, door]}
+        label: {type: string}
+        assignedTo: {type: string}
+    Reading:
+      type: object
+      required: [value, timestamp]
+      properties:
+        value: {type: number}
+        timestamp: {type: string, format: date-time}
+    CentraleEvent:
+      type: object
+      required: [type, orderId]
+      properties:
+        type: {type: string, enum: [ack, out_of_stock, partial_delivery, shipped, transport_update]}
+        orderId: {type: string}
+        payload: {type: object}

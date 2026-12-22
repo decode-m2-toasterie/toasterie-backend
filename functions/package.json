@@ -6,13 +6,17 @@
     "shell": "firebase functions:shell",
     "start": "firebase emulators:start --project demo-toasterie",
     "deploy": "firebase deploy --only functions",
-    "logs": "firebase functions:log"
+    "logs": "firebase functions:log",
+    "seed": "FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node scripts/seed.js",
+    "test": "SEED_PASSWORD=$(openssl rand -hex 16) firebase emulators:exec --only auth,firestore,functions --project demo-toasterie \"node scripts/seed.js && node --test\""
   },
   "engines": {
     "node": "24"
   },
   "main": "index.js",
   "dependencies": {
+    "express": "^5.3.0",
+    "express-openapi-validator": "^5.9.0",
     "firebase-admin": "^13.6.0",
     "firebase-functions": "^7.0.0"
   },

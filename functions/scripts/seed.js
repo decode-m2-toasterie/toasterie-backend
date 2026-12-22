@@ -1,0 +1,88 @@
+// Remplit l'émulateur avec des données fictives. Relançable sans doublon.
+// Usage : SEED_PASSWORD=... npm run seed (émulateurs démarrés)
+const {initializeApp} = require("firebase-admin/app");
+const {getAuth} = require("firebase-admin/auth");
+const {getFirestore} = require("firebase-admin/firestore");
+
+const password = process.env.SEED_PASSWORD;
+if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+  throw new Error("Seed réservé aux émulateurs : lancer « npm run seed »");
+}
+if (!password || password.length < 6) {
+  throw new Error("SEED_PASSWORD est requis (6 caractères minimum)");
+}
+
+// Un projet « demo- » ne peut pas atteindre un vrai projet Firebase.
+initializeApp({projectId: "demo-toasterie"});
+const db = getFirestore();
+
+const SITES = ["hangar", "magasin"];
+const USERS = [
+  ["seed-employee", "employe@example.com", "employee"],
+  ["seed-manager", "gerant@example.com", "manager"],
+  ["seed-admin", "admin@example.com", "admin"],
+];
+const REFERENTIALS = {
+  categories: {farines: "Farines", laitiers: "Produits laitiers", epicerie: "Épicerie", emballages: "Emballages"},
+  units: {kg: "kg", l: "L", unite: "unité"},
+  locations: {"reserve-seche": "Réserve sèche", "chambre-froide": "Chambre froide"},
+};
+// id, nom, catégorie, unité, emplacement, usage, saison,
+// puis [quantité, stock minimum, point de commande, quantité par défaut] au hangar et au magasin
+const PRODUCTS = [
+  ["far-065", "Farine T65", "farines", "kg", "reserve-seche", "Pain", null, [120, 50, 80, 200], [12, 5, 10, 25]],
+  ["sei-001", "Farine de seigle", "farines", "kg", "reserve-seche", "Pain", null, [90, 30, 50, 100], [8, 4, 6, 15]],
+  ["beu-001", "Beurre doux", "laitiers", "kg", "chambre-froide", "Garniture", null, [40, 10, 18, 30], [6, 2, 4, 8]],
+  ["lai-001", "Lait entier", "laitiers", "l", "chambre-froide", "Boisson", null, [64, 20, 30, 60], [12, 4, 8, 15]],
+  ["mie-001", "Miel de fleurs", "epicerie", "kg", "reserve-seche", "Garniture", "été", [24, 6, 10, 20], [3, 1, 2, 5]],
+  ["sac-002", "Sachets kraft", "emballages", "unite", "reserve-seche", "Vente à emporter", null, [2000, 500, 800, 2000], [400, 100, 200, 500]],
+];
+
+async function seedUsers() {
+  for (const [uid, email, role] of USERS) {
+    try {
+      await getAuth().updateUser(uid, {email, password});
+    } catch (error) {
+      if (error.code !== "auth/user-not-found") throw error;
+      await getAuth().createUser({uid, email, password});
+    }
+    await getAuth().setCustomUserClaims(uid, {role});
+  }
+}
+
+async function seedFirestore() {
+  const now = new Date();
+  const batch = db.batch();
+
+  for (const [kind, items] of Object.entries(REFERENTIALS)) {
+    for (const [id, label] of Object.entries(items)) {
+      batch.set(db.doc(`referentials/${kind}/items/${id}`), {label});
+    }
+  }
+
+  for (const [id, name, category, unit, location, usage, season, ...levels] of PRODUCTS) {
+    batch.set(db.doc(`products/${id}`), {
+      reference: id.toUpperCase(), name, barcode: null, category, unit, location,
+      usage, season, active: true, createdAt: now, updatedAt: now,
+    });
+    SITES.forEach((siteId, i) => {
+      const [quantity, minStock, reorderPoint, defaultOrderQuantity] = levels[i];
+      const stockId = `${siteId}_${id}`;
+      batch.set(db.doc(`stock/${stockId}`), {
+        siteId, productId: id, productName: name, category, unit, location, active: true,
+        quantity, minStock, reorderPoint, defaultOrderQuantity, updatedAt: now,
+      });
+      // Le stock de départ a son mouvement : stock = somme des mouvements.
+      batch.set(db.doc(`movements/seed-${stockId}`), {
+        siteId, productId: id, type: "entry", quantity, delta: quantity, before: 0,
+        after: quantity, reason: null, comment: "Stock initial (données fictives)",
+        source: "user", actorUid: "seed-manager", createdAt: now,
+      });
+    });
+  }
+  await batch.commit();
+}
+
+Promise.all([seedUsers(), seedFirestore()]).then(() => {
+  console.log(`Seed terminé : ${PRODUCTS.length} produits, ${PRODUCTS.length * SITES.length} stocks, ${USERS.length} comptes`);
+});

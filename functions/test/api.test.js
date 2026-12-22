@@ -1,0 +1,87 @@
+// Lancé par « npm test », qui démarre les émulateurs et le seed.
+const {test, before} = require("node:test");
+const assert = require("node:assert/strict");
+const {initializeApp} = require("firebase-admin/app");
+const {getAuth} = require("firebase-admin/auth");
+
+const API = process.env.API_URL ?? "http://127.0.0.1:5001/demo-toasterie/europe-west9/api";
+const SIGN_IN = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`;
+const password = process.env.SEED_PASSWORD;
+const tokens = {};
+
+async function signIn(email) {
+  const res = await fetch(SIGN_IN, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({email, password, returnSecureToken: true}),
+  });
+  return (await res.json()).idToken;
+}
+
+async function call(method, path, {token, body, headers} = {}) {
+  const res = await fetch(API + path, {
+    method,
+    headers: {
+      ...(token && {Authorization: `Bearer ${token}`}),
+      ...(body && {"Content-Type": "application/json"}),
+      ...headers,
+    },
+    body: body && JSON.stringify(body),
+  });
+  return {status: res.status, headers: res.headers, body: await res.json()};
+}
+
+before(async () => {
+  initializeApp({projectId: "demo-toasterie"});
+  await getAuth().createUser({uid: "no-role", email: "sans-role@example.com", password});
+  await getAuth().setCustomUserClaims("no-role", null);
+  tokens.employee = await signIn("employe@example.com");
+  tokens.manager = await signIn("gerant@example.com");
+  tokens.admin = await signIn("admin@example.com");
+  tokens.none = await signIn("sans-role@example.com");
+});
+
+test("GET /me renvoie le bon rôle pour chaque compte", async () => {
+  for (const role of ["employee", "manager", "admin"]) {
+    const res = await call("GET", "/me", {token: tokens[role]});
+    assert.equal(res.status, 200);
+    assert.equal(res.body.role, role);
+    assert.deepEqual(Object.keys(res.body).sort(), ["email", "id", "role"]);
+  }
+});
+
+test("401 sans jeton ou avec un jeton invalide", async () => {
+  for (const token of [undefined, "faux", `${tokens.admin.split(".")[0]}.e30.`]) {
+    const res = await call("GET", "/me", {token});
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error.code, "unauthenticated");
+  }
+});
+
+test("403 pour un compte sans rôle ou un rôle insuffisant", async () => {
+  assert.equal((await call("GET", "/me", {token: tokens.none})).status, 403);
+  const res = await call("POST", "/referentials/units", {token: tokens.employee, body: {label: "g"}});
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error.code, "forbidden");
+});
+
+test("le rôle est contrôlé avant les données", async () => {
+  const res = await call("POST", "/products", {token: tokens.employee, body: {}});
+  assert.equal(res.status, 403);
+});
+
+test("422 si les données ne respectent pas le contrat", async () => {
+  const body = {siteId: "hangar", productId: "far-065", type: "loss", quantity: -1};
+  const headers = {"Idempotency-Key": crypto.randomUUID()};
+  const negative = await call("POST", "/stock/movements", {token: tokens.employee, body, headers});
+  assert.equal(negative.status, 422);
+  assert.match(negative.body.error.message, /quantity/);
+  const noKey = await call("POST", "/stock/movements", {token: tokens.employee, body: {...body, quantity: 1}});
+  assert.equal(noKey.status, 422);
+});
+
+test("404 hors contrat, 405 mauvaise méthode, 501 pas encore codé", async () => {
+  assert.equal((await call("GET", "/inconnu", {token: tokens.admin})).status, 404);
+  assert.equal((await call("DELETE", "/me", {token: tokens.admin})).status, 405);
+  assert.equal((await call("GET", "/commands", {token: tokens.manager})).status, 501);
+});
