@@ -1,10 +1,10 @@
-const path = require("node:path");
-const express = require("express");
-const OpenApiValidator = require("express-openapi-validator");
-const {onRequest} = require("firebase-functions/v2/https");
-const {getApps, initializeApp} = require("firebase-admin/app");
-const {bearerAuth} = require("./auth");
-const {ApiError, errorHandler} = require("./errors");
+import path from "node:path";
+import express from "express";
+import * as OpenApiValidator from "express-openapi-validator";
+import {onRequest} from "firebase-functions/v2/https";
+import {getApps, initializeApp} from "firebase-admin/app";
+import {bearerAuth} from "./auth";
+import {ApiError, errorHandler} from "./errors";
 
 if (getApps().length === 0) {
   initializeApp();
@@ -22,14 +22,14 @@ app.disable("x-powered-by");
 
 // Le contrat contrôle, dans cet ordre : route connue, jeton et rôle, données.
 app.use(OpenApiValidator.middleware({
-  apiSpec: path.join(__dirname, "../openapi.yaml"),
+  apiSpec: path.join(__dirname, "../../openapi.yaml") /* depuis lib/api */,
   validateSecurity: {handlers: {bearerAuth}},
   validateResponses: true,
 }));
 
 const router = express.Router();
 router.get("/me", (req, res) => {
-  const {uid, email, role} = req.user;
+  const {uid, email, role} = req.user!; // posé par bearerAuth
   res.json({id: uid, email, role});
 });
 app.use(BASE_PATH, router);
@@ -38,7 +38,7 @@ app.use(BASE_PATH, router);
 app.use((req, res, next) => next(new ApiError(501, "not_implemented")));
 app.use(errorHandler);
 
-exports.api = onRequest({cors: ALLOWED_ORIGINS}, (req, res) => {
+export const api = onRequest({cors: ALLOWED_ORIGINS}, (req, res) => {
   // Cloud Functions retire « /api » du chemin, le contrat l'attend.
   req.url = BASE_PATH + req.url;
   req.originalUrl = req.url;

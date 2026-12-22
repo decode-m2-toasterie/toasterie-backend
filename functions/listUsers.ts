@@ -1,18 +1,14 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
-const {getAuth} = require("firebase-admin/auth");
-const {initializeApp, getApps} = require("firebase-admin/app");
-const {isRole, assertAdmin} = require("./roles");
+import {onCall} from "firebase-functions/v2/https";
+import {getAuth} from "firebase-admin/auth";
+import {initializeApp, getApps} from "firebase-admin/app";
+import {isRole, assertAdmin} from "./roles";
 
 if (getApps().length === 0) {
   initializeApp();
 }
 
-exports.listUsers = onCall(async (request) => {
-  try {
-    assertAdmin(request);
-  } catch (error) {
-    throw new HttpsError(error.code || "permission-denied", error.message);
-  }
+export const listUsers = onCall(async (request) => {
+  assertAdmin(request);
 
   const result = await getAuth().listUsers(1000);
   const users = result.users.map((user) => {

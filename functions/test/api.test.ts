@@ -1,34 +1,41 @@
 // Lancé par « npm test », qui démarre les émulateurs et le seed.
-const {test, before} = require("node:test");
-const assert = require("node:assert/strict");
-const {initializeApp} = require("firebase-admin/app");
-const {getAuth} = require("firebase-admin/auth");
+import {test, before} from "node:test";
+import assert from "node:assert/strict";
+import {initializeApp} from "firebase-admin/app";
+import {getAuth} from "firebase-admin/auth";
 
 const API = process.env.API_URL ?? "http://127.0.0.1:5001/demo-toasterie/europe-west9/api";
 const SIGN_IN = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`;
 const password = process.env.SEED_PASSWORD;
-const tokens = {};
+const tokens: Record<string, string> = {};
 
-async function signIn(email) {
+async function signIn(email: string): Promise<string> {
   const res = await fetch(SIGN_IN, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({email, password, returnSecureToken: true}),
   });
-  return (await res.json()).idToken;
+  return (await res.json() as {idToken: string}).idToken;
 }
 
-async function call(method, path, {token, body, headers} = {}) {
+interface CallOptions {
+  token?: string;
+  body?: object;
+  headers?: Record<string, string>;
+}
+
+async function call(method: string, path: string, {token, body, headers}: CallOptions = {}) {
   const res = await fetch(API + path, {
     method,
     headers: {
-      ...(token && {Authorization: `Bearer ${token}`}),
-      ...(body && {"Content-Type": "application/json"}),
+      ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      ...(body ? {"Content-Type": "application/json"} : {}),
       ...headers,
     },
-    body: body && JSON.stringify(body),
+    body: body ? JSON.stringify(body) : undefined,
   });
-  return {status: res.status, headers: res.headers, body: await res.json()};
+  // Les tests vérifient la forme de la réponse : pas de type imposé ici.
+  return {status: res.status, headers: res.headers, body: await res.json() as any}; // eslint-disable-line
 }
 
 before(async () => {

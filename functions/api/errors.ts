@@ -1,7 +1,12 @@
-const logger = require("firebase-functions/logger");
+import * as logger from "firebase-functions/logger";
+import type {ErrorRequestHandler} from "express";
 
-class ApiError extends Error {
-  constructor(status, code, message) {
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly publicMessage?: string;
+
+  constructor(status: number, code: string, message?: string) {
     super(message ?? code);
     this.status = status;
     this.code = code;
@@ -9,7 +14,7 @@ class ApiError extends Error {
   }
 }
 
-const DEFAULTS = {
+const DEFAULTS: Record<number, [code: string, message: string]> = {
   401: ["unauthenticated", "Connexion requise"],
   403: ["forbidden", "Action non autorisée pour ce rôle"],
   404: ["not_found", "Ressource introuvable"],
@@ -21,23 +26,25 @@ const DEFAULTS = {
 };
 
 /** Toutes les erreurs sortent au format du contrat : {error: {code, message}}. */
-function errorHandler(error, req, res, next) {
-  if (res.headersSent) return next(error);
+export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
 
   // Le validateur renvoie 400 pour des données invalides, le contrat dit 422.
   const status = error.status === 400 ? 422 : error.status;
   if (!DEFAULTS[status]) {
     logger.error("Erreur interne", {method: req.method, path: req.path, cause: error.stack});
-    return res.status(500).json({error: {code: "internal", message: "Erreur interne"}});
+    res.status(500).json({error: {code: "internal", message: "Erreur interne"}});
+    return;
   }
 
   const [code, message] = DEFAULTS[status];
   const fields = status === 422 && Array.isArray(error.errors) ?
-    ` : ${error.errors.map(({path, message}) => `${path} ${message}`).join(", ")}` : "";
+    ` : ${error.errors.map((e: {path: string, message: string}) => `${e.path} ${e.message}`).join(", ")}` : "";
   res.status(status).json({error: {
     code: error instanceof ApiError ? error.code : code,
     message: (error.publicMessage ?? message) + fields,
   }});
-}
-
-module.exports = {ApiError, errorHandler};
+};

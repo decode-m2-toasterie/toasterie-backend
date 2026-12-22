@@ -1,8 +1,9 @@
 // Remplit l'émulateur avec des données fictives. Relançable sans doublon.
 // Usage : SEED_PASSWORD=... npm run seed (émulateurs démarrés)
-const {initializeApp} = require("firebase-admin/app");
-const {getAuth} = require("firebase-admin/auth");
-const {getFirestore} = require("firebase-admin/firestore");
+import {initializeApp} from "firebase-admin/app";
+import {getAuth} from "firebase-admin/auth";
+import {getFirestore} from "firebase-admin/firestore";
+import type {Role} from "../roles";
 
 const password = process.env.SEED_PASSWORD;
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
@@ -17,7 +18,7 @@ initializeApp({projectId: "demo-toasterie"});
 const db = getFirestore();
 
 const SITES = ["hangar", "magasin"];
-const USERS = [
+const USERS: [uid: string, email: string, role: Role][] = [
   ["seed-employee", "employe@example.com", "employee"],
   ["seed-manager", "gerant@example.com", "manager"],
   ["seed-admin", "admin@example.com", "admin"],
@@ -29,7 +30,12 @@ const REFERENTIALS = {
 };
 // id, nom, catégorie, unité, emplacement, usage, saison,
 // puis [quantité, stock minimum, point de commande, quantité par défaut] au hangar et au magasin
-const PRODUCTS = [
+type Levels = [quantity: number, minStock: number, reorderPoint: number, defaultOrderQuantity: number];
+type SeedProduct = [
+  id: string, name: string, category: string, unit: string, location: string,
+  usage: string, season: string | null, hangar: Levels, magasin: Levels,
+];
+const PRODUCTS: SeedProduct[] = [
   ["far-065", "Farine T65", "farines", "kg", "reserve-seche", "Pain", null, [120, 50, 80, 200], [12, 5, 10, 25]],
   ["sei-001", "Farine de seigle", "farines", "kg", "reserve-seche", "Pain", null, [90, 30, 50, 100], [8, 4, 6, 15]],
   ["beu-001", "Beurre doux", "laitiers", "kg", "chambre-froide", "Garniture", null, [40, 10, 18, 30], [6, 2, 4, 8]],
@@ -43,7 +49,7 @@ async function seedUsers() {
     try {
       await getAuth().updateUser(uid, {email, password});
     } catch (error) {
-      if (error.code !== "auth/user-not-found") throw error;
+      if ((error as {code?: string}).code !== "auth/user-not-found") throw error;
       await getAuth().createUser({uid, email, password});
     }
     await getAuth().setCustomUserClaims(uid, {role});

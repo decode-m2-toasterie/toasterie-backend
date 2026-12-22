@@ -1,8 +1,8 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
-const {getAuth} = require("firebase-admin/auth");
-const {initializeApp, getApps} = require("firebase-admin/app");
-const logger = require("firebase-functions/logger");
-const {ROLES, isRole, assertAdmin} = require("./roles");
+import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {getAuth} from "firebase-admin/auth";
+import {initializeApp, getApps} from "firebase-admin/app";
+import * as logger from "firebase-functions/logger";
+import {ROLES, isRole, assertAdmin} from "./roles";
 
 if (getApps().length === 0) {
   initializeApp();
@@ -12,12 +12,8 @@ if (getApps().length === 0) {
  * Changes a user's role claim. Admin only.
  * New users already receive { role: "employee" } from onUserCreated.
  */
-exports.setUserRole = onCall(async (request) => {
-  try {
-    assertAdmin(request);
-  } catch (error) {
-    throw new HttpsError(error.code || "permission-denied", error.message);
-  }
+export const setUserRole = onCall(async (request) => {
+  assertAdmin(request);
 
   const {uid, role} = request.data ?? {};
 
@@ -33,7 +29,7 @@ exports.setUserRole = onCall(async (request) => {
 
   const claims = {role};
   await getAuth().setCustomUserClaims(uid, claims);
-  logger.info("Custom claims updated", {uid, role, by: request.auth.uid});
+  logger.info("Custom claims updated", {uid, role, by: request.auth?.uid});
 
   return {uid, claims};
 });
