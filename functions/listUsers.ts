@@ -17,7 +17,7 @@ export const listUsers = onCall(async (request) => {
       uid: user.uid,
       email: user.email ?? null,
       displayName: user.displayName ?? null,
-      role: isRole(role) ? role : "employee",
+      role: isRole(role) ? role : null,
       disabled: Boolean(user.disabled),
     };
   });

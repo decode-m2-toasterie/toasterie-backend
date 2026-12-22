@@ -14,6 +14,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Traduit les refus de Firestore : document absent (5) ou déjà présent (6). */
+export function firestoreError(error: {code?: number}): never {
+  if (error.code === 5) throw new ApiError(404, "not_found");
+  if (error.code === 6) throw new ApiError(409, "conflict");
+  throw error;
+}
+
 const DEFAULTS: Record<number, [code: string, message: string]> = {
   401: ["unauthenticated", "Connexion requise"],
   403: ["forbidden", "Action non autorisée pour ce rôle"],

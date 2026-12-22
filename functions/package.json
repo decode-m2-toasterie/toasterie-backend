@@ -8,6 +8,7 @@
     "deploy": "npm run build && firebase deploy --only functions",
     "logs": "firebase functions:log",
     "seed": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node lib/scripts/seed.js",
+    "admin": "tsc && node lib/scripts/setAdmin.js",
     "test": "npm run build && SEED_PASSWORD=$(openssl rand -hex 16) firebase emulators:exec --only auth,firestore,functions --project demo-toasterie \"node lib/scripts/seed.js && node --test 'lib/test/*.test.js'\"",
     "build": "rm -rf lib && tsc",
     "build:watch": "tsc --watch"

@@ -10,7 +10,7 @@ if (getApps().length === 0) {
 
 /**
  * Changes a user's role claim. Admin only.
- * New users already receive { role: "employee" } from onUserCreated.
+ * New users have no role, so no access, until an admin gives them one.
  */
 export const setUserRole = onCall(async (request) => {
   assertAdmin(request);

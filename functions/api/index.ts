@@ -5,6 +5,8 @@ import {onRequest} from "firebase-functions/v2/https";
 import {getApps, initializeApp} from "firebase-admin/app";
 import {bearerAuth} from "./auth";
 import {ApiError, errorHandler} from "./errors";
+import {products} from "./products";
+import {referentials} from "./referentials";
 
 if (getApps().length === 0) {
   initializeApp();
@@ -32,7 +34,7 @@ router.get("/me", (req, res) => {
   const {uid, email, role} = req.user!; // posé par bearerAuth
   res.json({id: uid, email, role});
 });
-app.use(BASE_PATH, router);
+app.use(BASE_PATH, router, products, referentials);
 
 // Route décrite dans le contrat, mais pas encore codée.
 app.use((req, res, next) => next(new ApiError(501, "not_implemented")));
