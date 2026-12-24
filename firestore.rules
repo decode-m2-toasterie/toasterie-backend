@@ -6,20 +6,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isEmployee() {
-      return signedIn() && request.auth.token.role == 'employee';
-    }
-
-    function isManager() {
-      return signedIn() && request.auth.token.role == 'manager';
-    }
-
-    function isAdmin() {
-      return signedIn() && request.auth.token.role == 'admin';
-    }
-
     function isStaff() {
-      return isEmployee() || isManager() || isAdmin();
+      return signedIn() && request.auth.token.role in ['employee', 'manager', 'admin'];
+    }
+
+    // Écritures par l'API uniquement.
+    match /stock/{id} {
+      allow read: if isStaff();
+    }
+    match /alerts/{id} {
+      allow read: if isStaff();
+    }
+    match /products/{id} {
+      allow read: if isStaff();
     }
 
     // Lock down by default until collection rules are added.

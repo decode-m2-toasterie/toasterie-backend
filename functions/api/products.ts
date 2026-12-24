@@ -1,4 +1,3 @@
-// Produits et seuils. Jeton, rôle et format sont déjà contrôlés par le contrat.
 import {Router} from "express";
 import {getFirestore, type DocumentData} from "firebase-admin/firestore";
 import {ApiError, firestoreError} from "./errors";
@@ -6,7 +5,7 @@ import {ApiError, firestoreError} from "./errors";
 const SITES = ["hangar", "magasin"];
 const db = () => getFirestore();
 
-/** Refuse tout identifiant qui ne peut pas venir d'une référence (« a/b » changerait de chemin). */
+// Un « / » changerait de chemin.
 export function productId(id: unknown): string {
   if (typeof id !== "string" || !/^[a-z0-9-]{1,40}$/.test(id)) throw new ApiError(404, "not_found");
   return id;
@@ -26,7 +25,7 @@ async function readProduct(id: string) {
 export const products = Router();
 
 products.get("/products", async (req, res) => {
-  // ponytail: tout le catalogue en une lecture, à paginer au-delà de quelques centaines de produits
+  // À paginer quand le catalogue grossira.
   const {docs} = await db().collection("products").orderBy("name").get();
   const active = req.query.active === undefined ? undefined : String(req.query.active) === "true";
   res.json({items: docs
@@ -59,7 +58,7 @@ products.post("/products", async (req, res) => {
 products.patch("/products/:id", async (req, res) => {
   const id = productId(req.params.id);
   const {name, category, location, active} = req.body;
-  // Champs recopiés dans le stock, limités à ceux que la requête modifie.
+  // Champs dupliqués dans stock.
   const copied = Object.fromEntries(Object.entries({productName: name, category, location, active})
     .filter(([, value]) => value !== undefined));
   const updatedAt = new Date();

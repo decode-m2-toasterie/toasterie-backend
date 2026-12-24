@@ -1,4 +1,3 @@
-// Nomme le premier administrateur : setUserRole en exige déjà un.
 // Usage : npm run admin -- <projectId> <email>
 // Sur un vrai projet, d'abord : gcloud auth application-default login
 import {initializeApp} from "firebase-admin/app";
