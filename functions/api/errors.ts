@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Traduit les refus de Firestore : document absent (5) ou déjà présent (6). */
+// Codes Firestore : 5 = absent, 6 = déjà présent.
 export function firestoreError(error: {code?: number}): never {
   if (error.code === 5) throw new ApiError(404, "not_found");
   if (error.code === 6) throw new ApiError(409, "conflict");
@@ -32,14 +32,13 @@ const DEFAULTS: Record<number, [code: string, message: string]> = {
   501: ["not_implemented", "Route pas encore disponible"],
 };
 
-/** Toutes les erreurs sortent au format du contrat : {error: {code, message}}. */
 export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
   if (res.headersSent) {
     next(error);
     return;
   }
 
-  // Le validateur renvoie 400 pour des données invalides, le contrat dit 422.
+  // Le contrat attend 422, pas 400.
   const status = error.status === 400 ? 422 : error.status;
   if (!DEFAULTS[status]) {
     logger.error("Erreur interne", {method: req.method, path: req.path, cause: error.stack});

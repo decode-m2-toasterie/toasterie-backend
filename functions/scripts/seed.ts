@@ -1,5 +1,4 @@
-// Remplit l'émulateur avec des données fictives. Relançable sans doublon.
-// Usage : SEED_PASSWORD=... npm run seed (émulateurs démarrés)
+// Données fictives pour l'émulateur.
 import {initializeApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
 import {getFirestore} from "firebase-admin/firestore";
@@ -13,7 +12,7 @@ if (!password || password.length < 6) {
   throw new Error("SEED_PASSWORD est requis (6 caractères minimum)");
 }
 
-// Un projet « demo- » ne peut pas atteindre un vrai projet Firebase.
+// « demo- » : jamais un vrai projet.
 initializeApp({projectId: "demo-toasterie"});
 const db = getFirestore();
 
@@ -22,9 +21,26 @@ const USERS: [uid: string, email: string, role: Role][] = [
   ["seed-employee", "employe@example.com", "employee"],
   ["seed-manager", "gerant@example.com", "manager"],
   ["seed-admin", "admin@example.com", "admin"],
+  ["seed-sensor", "capteurs@example.com", "sensor"],
+];
+// Mêmes identifiants que simulators/sensors.ts.
+const SENSORS: [id: string, type: string, label: string, siteId: string, productId: string | null][] = [
+  ["T1", "temperature", "Chambre froide produits laitiers", "hangar", null],
+  ["T2", "temperature", "Réfrigérateur légumes et charcuterie", "magasin", null],
+  ["T3", "temperature", "Vitrine réfrigérée du comptoir", "magasin", null],
+  ["T4", "temperature", "Cave (température et humidité)", "magasin", null],
+  ["B1", "weight", "Balance farine", "magasin", "far-065"],
+  ["B2", "weight", "Balance beurre", "hangar", "beu-001"],
+  ["B3", "weight", "Balance fromages", "magasin", "tom-001"],
+  ["B4", "weight", "Balance œufs", "magasin", "oeu-001"],
+  ["R1", "rfid", "Bacs de garnitures", "magasin", null],
+  ["R2", "rfid", "Cartons d'emballages", "hangar", "sac-002"],
 ];
 const REFERENTIALS = {
-  categories: {farines: "Farines", laitiers: "Produits laitiers", epicerie: "Épicerie", emballages: "Emballages"},
+  categories: {
+    farines: "Farines", laitiers: "Laitages, fromages et œufs", charcuterie: "Charcuterie",
+    "fruits-legumes": "Fruits et légumes", epicerie: "Épicerie", emballages: "Emballages et consommables",
+  },
   units: {kg: "kg", l: "L", unite: "unité"},
   locations: {"reserve-seche": "Réserve sèche", "chambre-froide": "Chambre froide"},
 };
@@ -39,9 +55,22 @@ const PRODUCTS: SeedProduct[] = [
   ["far-065", "Farine T65", "farines", "kg", "reserve-seche", "Pain", null, [120, 50, 80, 200], [12, 5, 10, 25]],
   ["sei-001", "Farine de seigle", "farines", "kg", "reserve-seche", "Pain", null, [90, 30, 50, 100], [8, 4, 6, 15]],
   ["beu-001", "Beurre doux", "laitiers", "kg", "chambre-froide", "Garniture", null, [40, 10, 18, 30], [6, 2, 4, 8]],
+  ["cre-001", "Crème fraîche", "laitiers", "l", "chambre-froide", "Garniture", null, [20, 6, 10, 20], [5, 2, 3, 6]],
   ["lai-001", "Lait entier", "laitiers", "l", "chambre-froide", "Boisson", null, [64, 20, 30, 60], [12, 4, 8, 15]],
+  ["che-001", "Chèvre frais", "laitiers", "kg", "chambre-froide", "Garniture", null, [18, 6, 10, 20], [5, 2, 3, 6]],
+  ["tom-001", "Tomme fermière", "laitiers", "kg", "chambre-froide", "Garniture", null, [30, 10, 15, 30], [10, 4, 6, 15]],
+  ["oeu-001", "Œufs plein air bio", "laitiers", "unite", "chambre-froide", "Garniture", null, [360, 120, 180, 360], [168, 60, 90, 180]],
+  ["jam-001", "Jambon", "charcuterie", "kg", "chambre-froide", "Garniture", null, [25, 8, 12, 25], [6, 2, 4, 8]],
+  ["poi-001", "Poitrine fumée", "charcuterie", "kg", "chambre-froide", "Garniture", null, [15, 5, 8, 15], [4, 1, 2, 5]],
+  ["ril-001", "Rillettes", "charcuterie", "kg", "chambre-froide", "Garniture", null, [10, 3, 5, 10], [3, 1, 2, 4]],
+  ["leg-001", "Légumes de saison", "fruits-legumes", "kg", "chambre-froide", "Garniture", null, [50, 15, 25, 50], [15, 5, 8, 20]],
+  ["fru-001", "Fruits de saison", "fruits-legumes", "kg", "chambre-froide", "Garniture", null, [30, 10, 15, 30], [8, 3, 5, 10]],
   ["mie-001", "Miel de fleurs", "epicerie", "kg", "reserve-seche", "Garniture", "été", [24, 6, 10, 20], [3, 1, 2, 5]],
-  ["sac-002", "Sachets kraft", "emballages", "unite", "reserve-seche", "Vente à emporter", null, [2000, 500, 800, 2000], [400, 100, 200, 500]],
+  ["con-001", "Confitures", "epicerie", "kg", "reserve-seche", "Garniture", null, [20, 6, 10, 20], [4, 1, 2, 5]],
+  ["mou-001", "Moutarde", "epicerie", "kg", "reserve-seche", "Condiment", null, [12, 4, 6, 12], [3, 1, 2, 3]],
+  ["hui-001", "Huile de colza", "epicerie", "l", "reserve-seche", "Condiment", null, [30, 10, 15, 30], [5, 2, 3, 6]],
+  ["sac-002", "Sachets kraft compostables", "emballages", "unite", "reserve-seche", "Vente à emporter", null, [2000, 500, 800, 2000], [400, 100, 200, 500]],
+  ["ent-001", "Produits d'entretien", "emballages", "unite", "reserve-seche", "Entretien", null, [40, 10, 20, 40], [8, 3, 4, 10]],
 ];
 
 async function seedUsers() {
@@ -66,6 +95,10 @@ async function seedFirestore() {
     }
   }
 
+  for (const [id, type, label, siteId, productId] of SENSORS) {
+    batch.set(db.doc(`sensors/${id}`), {type, label, siteId, productId});
+  }
+
   for (const [id, name, category, unit, location, usage, season, ...levels] of PRODUCTS) {
     batch.set(db.doc(`products/${id}`), {
       reference: id.toUpperCase(), name, barcode: null, category, unit, location,
@@ -78,7 +111,6 @@ async function seedFirestore() {
         siteId, productId: id, productName: name, category, unit, location, active: true,
         quantity, minStock, reorderPoint, defaultOrderQuantity, updatedAt: now,
       });
-      // Le stock de départ a son mouvement : stock = somme des mouvements.
       batch.set(db.doc(`movements/seed-${stockId}`), {
         siteId, productId: id, type: "entry", quantity, delta: quantity, before: 0,
         after: quantity, reason: null, comment: "Stock initial (données fictives)",
@@ -90,5 +122,5 @@ async function seedFirestore() {
 }
 
 Promise.all([seedUsers(), seedFirestore()]).then(() => {
-  console.log(`Seed terminé : ${PRODUCTS.length} produits, ${PRODUCTS.length * SITES.length} stocks, ${USERS.length} comptes`);
+  console.log(`Seed terminé : ${PRODUCTS.length} produits, ${PRODUCTS.length * SITES.length} stocks, ${USERS.length} comptes, ${SENSORS.length} capteurs`);
 });

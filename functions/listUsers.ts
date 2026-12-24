@@ -1,11 +1,6 @@
 import {onCall} from "firebase-functions/v2/https";
 import {getAuth} from "firebase-admin/auth";
-import {initializeApp, getApps} from "firebase-admin/app";
 import {isRole, assertAdmin} from "./roles";
-
-if (getApps().length === 0) {
-  initializeApp();
-}
 
 export const listUsers = onCall(async (request) => {
   assertAdmin(request);

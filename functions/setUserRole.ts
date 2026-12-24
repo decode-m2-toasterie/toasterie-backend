@@ -1,17 +1,9 @@
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {getAuth} from "firebase-admin/auth";
-import {initializeApp, getApps} from "firebase-admin/app";
 import * as logger from "firebase-functions/logger";
 import {ROLES, isRole, assertAdmin} from "./roles";
 
-if (getApps().length === 0) {
-  initializeApp();
-}
-
-/**
- * Changes a user's role claim. Admin only.
- * New users have no role, so no access, until an admin gives them one.
- */
+// New users have no role until an admin gives them one.
 export const setUserRole = onCall(async (request) => {
   assertAdmin(request);
 

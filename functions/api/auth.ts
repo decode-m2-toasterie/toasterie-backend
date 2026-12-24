@@ -13,10 +13,7 @@ declare global {
   }
 }
 
-/**
- * Vérifie le jeton Firebase, puis le rôle exigé par `x-roles` dans openapi.yaml.
- * Une route sans `x-roles` est refusée à tout le monde.
- */
+// Sans x-roles dans openapi.yaml, la route est refusée à tous.
 export async function bearerAuth(req: Request): Promise<boolean> {
   const token = req.get("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) throw new ApiError(401, "unauthenticated");

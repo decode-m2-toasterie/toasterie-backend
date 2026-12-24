@@ -2,18 +2,14 @@ import path from "node:path";
 import express from "express";
 import * as OpenApiValidator from "express-openapi-validator";
 import {onRequest} from "firebase-functions/v2/https";
-import {getApps, initializeApp} from "firebase-admin/app";
 import {bearerAuth} from "./auth";
 import {ApiError, errorHandler} from "./errors";
 import {products} from "./products";
 import {referentials} from "./referentials";
+import {sensors} from "./sensors";
 import {stock} from "./stock";
 
-if (getApps().length === 0) {
-  initializeApp();
-}
-
-const BASE_PATH = "/api"; // chemin du serveur déclaré dans openapi.yaml
+const BASE_PATH = "/api";
 const ALLOWED_ORIGINS = [
   "http://localhost:3000",
   "https://ps-toasterie.web.app",
@@ -23,7 +19,6 @@ const ALLOWED_ORIGINS = [
 const app = express();
 app.disable("x-powered-by");
 
-// Le contrat contrôle, dans cet ordre : route connue, jeton et rôle, données.
 app.use(OpenApiValidator.middleware({
   apiSpec: path.join(__dirname, "../../openapi.yaml") /* depuis lib/api */,
   validateSecurity: {handlers: {bearerAuth}},
@@ -32,12 +27,12 @@ app.use(OpenApiValidator.middleware({
 
 const router = express.Router();
 router.get("/me", (req, res) => {
-  const {uid, email, role} = req.user!; // posé par bearerAuth
+  const {uid, email, role} = req.user!;
   res.json({id: uid, email, role});
 });
-app.use(BASE_PATH, router, products, referentials, stock);
+app.use(BASE_PATH, router, products, referentials, stock, sensors);
 
-// Route décrite dans le contrat, mais pas encore codée.
+// Dans le contrat, pas encore codé.
 app.use((req, res, next) => next(new ApiError(501, "not_implemented")));
 app.use(errorHandler);
 

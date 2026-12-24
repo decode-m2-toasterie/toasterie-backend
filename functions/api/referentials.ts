@@ -1,4 +1,3 @@
-// Catégories, unités et emplacements.
 import {Router} from "express";
 import {getFirestore} from "firebase-admin/firestore";
 import {ApiError, firestoreError} from "./errors";
@@ -15,10 +14,9 @@ referentials.get("/referentials/:kind", async (req, res, next) => {
 });
 
 referentials.post("/referentials/:kind", async (req, res, next) => {
-  // « /referentials/sync » a la même forme mais reste à coder (501).
+  // /referentials/sync : pas encore codé.
   if (!KINDS.includes(req.params.kind)) return next();
   const {label} = req.body;
-  // « Réserve sèche » donne « reserve-seche » : deux libellés proches entrent en conflit.
   const id = label.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   if (!id) throw new ApiError(422, "invalid_request", "label doit contenir une lettre ou un chiffre");

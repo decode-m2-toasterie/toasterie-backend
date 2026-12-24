@@ -1,0 +1,11 @@
+{
+  "name": "simulators",
+  "private": true,
+  "type": "module",
+  "engines": {"node": "24"},
+  "scripts": {
+    "start": "node run.ts",
+    "history": "node run.ts history",
+    "test": "node --test"
+  }
+}

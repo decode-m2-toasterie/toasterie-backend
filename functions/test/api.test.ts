@@ -4,44 +4,13 @@ import assert from "node:assert/strict";
 import {initializeApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
 import {getFirestore} from "firebase-admin/firestore";
+import {call, password, signIn, SIGN_IN} from "./helpers";
 
-const API = process.env.API_URL ?? "http://127.0.0.1:5001/demo-toasterie/europe-west9/api";
-const SIGN_IN = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`;
-const password = process.env.SEED_PASSWORD;
 const tokens: Record<string, string> = {};
-
-async function signIn(email: string): Promise<string> {
-  const res = await fetch(SIGN_IN, {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({email, password, returnSecureToken: true}),
-  });
-  return (await res.json() as {idToken: string}).idToken;
-}
-
-interface CallOptions {
-  token?: string;
-  body?: object;
-  headers?: Record<string, string>;
-}
-
-async function call(method: string, path: string, {token, body, headers}: CallOptions = {}) {
-  const res = await fetch(API + path, {
-    method,
-    headers: {
-      ...(token ? {Authorization: `Bearer ${token}`} : {}),
-      ...(body ? {"Content-Type": "application/json"} : {}),
-      ...headers,
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  // Les tests vérifient la forme de la réponse : pas de type imposé ici.
-  return {status: res.status, headers: res.headers, body: await res.json() as any}; // eslint-disable-line
-}
 
 before(async () => {
   initializeApp({projectId: "demo-toasterie"});
-  // Inscription publique, comme le ferait une personne inconnue : aucun rôle ne doit suivre.
+  // Inscription publique : aucun rôle attribué.
   const signUp = await fetch(SIGN_IN.replace("signInWithPassword", "signUp"), {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -172,7 +141,8 @@ test("stock : liste filtrée, détail et refus", async () => {
   for (const path of ["/stock/hangar_absent", "/stock/a%2Fb"]) {
     assert.equal((await call("GET", path, {token})).status, 404);
   }
-  assert.equal((await call("GET", "/stock", {token: tokens.admin})).status, 403);
+  assert.equal((await call("GET", "/stock", {token: tokens.admin})).status, 200);
+  assert.equal((await call("GET", "/stock", {token: tokens.none})).status, 403);
   assert.equal((await call("GET", "/stock")).status, 401);
 });
 
@@ -202,7 +172,7 @@ test("historique : du plus récent au plus ancien, 50 par page", async () => {
   assert.equal(new Set(ids).size, 55);
 
   assert.equal((await call("GET", "/stock/movements?cursor=absent", {token})).status, 422);
-  assert.equal((await call("GET", "/stock/movements", {token: tokens.admin})).status, 403);
+  assert.equal((await call("GET", "/stock/movements", {token: tokens.none})).status, 403);
 });
 
 test("mouvement : cinq sorties simultanées, rejeu, stock insuffisant", async () => {
@@ -238,4 +208,46 @@ test("mouvement : cinq sorties simultanées, rejeu, stock insuffisant", async ()
   assert.equal((await move(out, crypto.randomUUID(), tokens.admin)).status, 403);
   assert.equal((await move(out, crypto.randomUUID(), "faux")).status, 401);
   assert.equal(await quantity(), 99.5);
+});
+
+test("ajustement : l'écart est calculé par le serveur", async () => {
+  const token = tokens.employee;
+  const adjust = (body: object, key: string = crypto.randomUUID(), as = token) =>
+    call("POST", "/stock/adjustments", {token: as, body, headers: {"Idempotency-Key": key}});
+  const body = {siteId: "hangar", productId: "beu-001", quantityAfter: 38, reason: "count"};
+
+  const key = crypto.randomUUID();
+  const done = await adjust(body, key);
+  assert.equal(done.status, 201);
+  const {type, before, after, delta, reason, actorUid} = done.body;
+  assert.deepEqual({type, before, after, delta, reason, actorUid},
+    {type: "adjustment", before: 40, after: 38, delta: -2, reason: "count", actorUid: "seed-employee"});
+  assert.deepEqual((await adjust(body, key)).body, done.body);
+  assert.equal((await adjust({...body, reason: "breakage"}, key)).status, 409);
+
+  assert.equal((await adjust({...body, quantityAfter: 0})).body.delta, -38);
+  assert.equal((await adjust({...body, reason: undefined})).status, 422);
+  assert.equal((await adjust({...body, delta: 5})).status, 422);
+  assert.equal((await adjust(body, crypto.randomUUID(), tokens.admin)).status, 201);
+  assert.equal((await adjust(body, crypto.randomUUID(), tokens.none)).status, 403);
+  assert.equal((await adjust(body, crypto.randomUUID(), "faux")).status, 401);
+});
+
+test("chaque route d'écriture refuse : sans jeton, mauvais rôle, données invalides", async () => {
+  // [méthode, route, rôle refusé, rôle autorisé]
+  const writes = [
+    ["POST", "/products", "employee", "manager"],
+    ["PATCH", "/products/far-065", "employee", "manager"],
+    ["PUT", "/products/far-065/thresholds?siteId=hangar", "employee", "manager"],
+    ["POST", "/referentials/units", "manager", "admin"],
+    ["POST", "/stock/movements", "admin", "employee"],
+    ["POST", "/stock/adjustments", "none", "admin"],
+  ];
+  for (const [method, path, refused, allowed] of writes) {
+    const options = {body: {inconnu: true}, headers: {"Idempotency-Key": crypto.randomUUID()}};
+    const status = async (token?: string) => (await call(method, path, {...options, token})).status;
+    assert.equal(await status(), 401, `${method} ${path}`);
+    assert.equal(await status(tokens[refused]), 403, `${method} ${path}`);
+    assert.equal(await status(tokens[allowed]), 422, `${method} ${path}`);
+  }
 });

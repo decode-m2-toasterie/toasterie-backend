@@ -14,7 +14,8 @@ info:
     `stockValue`, `ordersInProgress`, `ordersLate`.
     Périmètre actuel : gestion des stocks.
     Connexion, déconnexion et mot de passe oublié passent par le SDK Firebase Auth, sans route d'API.
-    Rôles (`x-roles`) : manager = gérant, employee = employé, admin = administrateur.
+    Rôles (`x-roles`) : manager = gérant, employee = employé, admin = administrateur,
+    sensor = compte machine des capteurs (envoi de mesures uniquement).
     Sites : `hangar` et `magasin`. Un stock et des seuils par produit et par site.
 servers:
   - url: https://europe-west9-ps-toasterie.cloudfunctions.net/api
@@ -259,7 +260,7 @@ paths:
     get:
       tags: [Stock]
       summary: Niveau de stock par article et par site
-      x-roles: [manager, employee]
+      x-roles: [manager, employee, admin]
       parameters:
         - {$ref: "#/components/parameters/SiteQuery"}
         - {name: productId, in: query, schema: {type: string}}
@@ -272,7 +273,7 @@ paths:
     get:
       tags: [Stock]
       summary: Niveau de stock d'un article sur un site (id = siteId_productId)
-      x-roles: [manager, employee]
+      x-roles: [manager, employee, admin]
       responses:
         "200": {description: Niveau, content: {application/json: {schema: {$ref: "#/components/schemas/Stock"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -282,7 +283,7 @@ paths:
     get:
       tags: [Stock]
       summary: Historique des mouvements, du plus récent au plus ancien
-      x-roles: [manager, employee]
+      x-roles: [manager, employee, admin]
       parameters:
         - {$ref: "#/components/parameters/SiteQuery"}
         - {name: productId, in: query, schema: {type: string}}
@@ -315,7 +316,7 @@ paths:
     post:
       tags: [Stock]
       summary: Ajustement d'inventaire (motif obligatoire)
-      x-roles: [manager, employee]
+      x-roles: [manager, employee, admin]
       parameters:
         - {$ref: "#/components/parameters/IdempotencyKey"}
       requestBody:
@@ -456,14 +457,18 @@ paths:
     post:
       tags: [Capteurs]
       summary: Ingestion d'une mesure (flux simulé)
-      x-roles: [Capteur]
+      x-roles: [sensor]
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/Reading"}
       responses:
-        "202": {description: Acceptée}
+        "202": {description: Acceptée (un doublon ou une mesure en retard est sans effet)}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
   /sensors/{id}/measurements:
     get:
       tags: [Capteurs]
@@ -966,10 +971,13 @@ components:
         assignedTo: {type: string}
     Reading:
       type: object
+      additionalProperties: false
       required: [value, timestamp]
       properties:
         value: {type: number}
         timestamp: {type: string, format: date-time}
+        humidity: {type: number, minimum: 0, maximum: 100, description: Sonde de la cave uniquement}
+        battery: {type: number, minimum: 0, maximum: 100}
     CentraleEvent:
       type: object
       required: [type, orderId]
