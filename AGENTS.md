@@ -14,6 +14,11 @@ La documentation à jour vit dans Notion.
 
 Lire ces pages dans Notion avant d’écrire du code métier. La bienveillance prime. En cas d’écart avec le code, alerter d’abord le développeur.
 
+## Commits
+
+- Un commit par fonctionnalité.
+- Messages de commit en anglais.
+
 ## Runtime actuel
 
 - Le validateur lit `functions/openapi.stock.yaml` (`0.3.0`).
