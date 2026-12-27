@@ -53,7 +53,7 @@ test("le rôle est contrôlé avant les données", async () => {
 });
 
 test("422 si les données ne respectent pas le contrat", async () => {
-  const body = {siteId: "hangar", productId: "far-065", type: "loss", quantity: -1};
+  const body = {lotId: "seed-hangar_far-065", type: "sortie", quantity: -1};
   const headers = {"Idempotency-Key": crypto.randomUUID()};
   const negative = await call("POST", "/stock/movements", {token: tokens.employee, body, headers});
   assert.equal(negative.status, 422);
@@ -65,7 +65,7 @@ test("422 si les données ne respectent pas le contrat", async () => {
 test("404 hors contrat, 405 mauvaise méthode, 501 pas encore codé", async () => {
   assert.equal((await call("GET", "/inconnu", {token: tokens.admin})).status, 404);
   assert.equal((await call("DELETE", "/me", {token: tokens.admin})).status, 405);
-  assert.equal((await call("GET", "/commands", {token: tokens.manager})).status, 501);
+  assert.equal((await call("GET", "/deliveries", {token: tokens.manager})).status, 501);
 });
 
 test("un gérant crée et modifie un produit, le stock suit", async () => {
@@ -138,6 +138,11 @@ test("stock : liste filtrée, détail et refus", async () => {
   const one = await call("GET", "/stock/hangar_far-065", {token: tokens.manager});
   assert.equal(one.status, 200);
   assert.equal(one.body.quantity, 120);
+  assert.equal(one.body.available, 120);
+  const lots = await call("GET", "/lots?siteId=hangar&productId=far-065", {token});
+  assert.equal(lots.status, 200);
+  assert.equal(lots.body.items[0].quantity, 120);
+  assert.equal(lots.body.items[0].id, "seed-hangar_far-065");
   for (const path of ["/stock/hangar_absent", "/stock/a%2Fb"]) {
     assert.equal((await call("GET", path, {token})).status, 404);
   }
@@ -180,57 +185,61 @@ test("mouvement : cinq sorties simultanées, rejeu, stock insuffisant", async ()
   const move = (body: object, key: string = crypto.randomUUID(), as = token) =>
     call("POST", "/stock/movements", {token: as, body, headers: {"Idempotency-Key": key}});
   const quantity = async () => (await call("GET", "/stock/hangar_sei-001", {token})).body.quantity;
-  const out = {siteId: "hangar", productId: "sei-001", type: "workshop_out", quantity: 0.1};
+  const out = {lotId: "seed-hangar_sei-001", type: "sortie", quantity: 0.1};
 
   const five = await Promise.all(Array.from({length: 5}, () => move(out)));
   assert.deepEqual(five.map((r) => r.status), [201, 201, 201, 201, 201]);
   assert.equal(await quantity(), 89.5);
 
   const key = crypto.randomUUID();
-  const first = await move({...out, type: "entry", quantity: 10}, key, tokens.manager);
+  const first = await move({lotId: "seed-hangar_sei-001", type: "ajustement", quantityAfter: 99.5}, key, tokens.manager);
   assert.equal(first.status, 201);
   assert.equal(first.body.id, key);
   assert.equal(first.body.after, 99.5);
   assert.equal(first.body.fingerprint, undefined);
-  const replay = await move({...out, type: "entry", quantity: 10}, key, tokens.manager);
+  const replay = await move({lotId: "seed-hangar_sei-001", type: "ajustement", quantityAfter: 99.5}, key, tokens.manager);
   assert.deepEqual(replay.body, first.body);
   const reused = await move({...out, quantity: 1}, key, tokens.manager);
   assert.equal(reused.status, 409);
   assert.equal(reused.body.error.code, "idempotency_key_reused");
   assert.equal(await quantity(), 99.5);
 
-  const tooMuch = await move({...out, type: "loss", quantity: 1000});
+  const tooMuch = await move({...out, quantity: 1000});
   assert.equal(tooMuch.status, 409);
   assert.equal(tooMuch.body.error.code, "insufficient_stock");
-  assert.equal((await move({...out, productId: "absent"})).status, 404);
-  assert.equal((await move({...out, productId: "a/b"})).status, 404);
+  assert.equal((await move({...out, lotId: "absent"})).status, 404);
   assert.equal((await move(out, "a/b")).status, 422);
   assert.equal((await move(out, crypto.randomUUID(), tokens.admin)).status, 403);
   assert.equal((await move(out, crypto.randomUUID(), "faux")).status, 401);
   assert.equal(await quantity(), 99.5);
 });
 
-test("ajustement : l'écart est calculé par le serveur", async () => {
+test("ajustement et perte portent sur un lot, la projection suit", async () => {
   const token = tokens.employee;
-  const adjust = (body: object, key: string = crypto.randomUUID(), as = token) =>
-    call("POST", "/stock/adjustments", {token: as, body, headers: {"Idempotency-Key": key}});
-  const body = {siteId: "hangar", productId: "beu-001", quantityAfter: 38, reason: "count"};
+  const move = (body: object, key: string = crypto.randomUUID(), as = token) =>
+    call("POST", "/stock/movements", {token: as, body, headers: {"Idempotency-Key": key}});
+  const body = {lotId: "seed-hangar_beu-001", type: "ajustement", quantityAfter: 38};
 
   const key = crypto.randomUUID();
-  const done = await adjust(body, key);
+  const done = await move(body, key);
   assert.equal(done.status, 201);
-  const {type, before, after, delta, reason, actorUid} = done.body;
-  assert.deepEqual({type, before, after, delta, reason, actorUid},
-    {type: "adjustment", before: 40, after: 38, delta: -2, reason: "count", actorUid: "seed-employee"});
-  assert.deepEqual((await adjust(body, key)).body, done.body);
-  assert.equal((await adjust({...body, reason: "breakage"}, key)).status, 409);
+  const {type, before, after, delta, actorUid} = done.body;
+  assert.deepEqual({type, before, after, delta, actorUid},
+    {type: "ajustement", before: 40, after: 38, delta: -2, actorUid: "seed-employee"});
+  assert.deepEqual((await move(body, key)).body, done.body);
+  assert.equal((await move({...body, quantityAfter: 37}, key)).status, 409);
+  assert.equal((await call("GET", "/stock/hangar_beu-001", {token})).body.quantity, 38);
 
-  assert.equal((await adjust({...body, quantityAfter: 0})).body.delta, -38);
-  assert.equal((await adjust({...body, reason: undefined})).status, 422);
-  assert.equal((await adjust({...body, delta: 5})).status, 422);
-  assert.equal((await adjust(body, crypto.randomUUID(), tokens.admin)).status, 201);
-  assert.equal((await adjust(body, crypto.randomUUID(), tokens.none)).status, 403);
-  assert.equal((await adjust(body, crypto.randomUUID(), "faux")).status, 401);
+  const loss = await call("POST", "/pertes", {
+    token, headers: {"Idempotency-Key": crypto.randomUUID()},
+    body: {lotId: "seed-magasin_far-065", quantity: 2, reason: "casse"},
+  });
+  assert.equal(loss.status, 201);
+  assert.equal((await call("GET", "/stock/magasin_far-065", {token})).body.quantity, 10);
+  assert.equal((await call("POST", "/pertes", {
+    token: tokens.employee, headers: {"Idempotency-Key": crypto.randomUUID()},
+    body: {lotId: "seed-hangar_far-065", quantity: 1, reason: "casse"},
+  })).status, 403);
 });
 
 test("chaque route d'écriture refuse : sans jeton, mauvais rôle, données invalides", async () => {
@@ -241,7 +250,7 @@ test("chaque route d'écriture refuse : sans jeton, mauvais rôle, données inva
     ["PUT", "/products/far-065/thresholds?siteId=hangar", "employee", "manager"],
     ["POST", "/referentials/units", "manager", "admin"],
     ["POST", "/stock/movements", "admin", "employee"],
-    ["POST", "/stock/adjustments", "none", "admin"],
+    ["POST", "/pertes", "admin", "employee"],
   ];
   for (const [method, path, refused, allowed] of writes) {
     const options = {body: {inconnu: true}, headers: {"Idempotency-Key": crypto.randomUUID()}};

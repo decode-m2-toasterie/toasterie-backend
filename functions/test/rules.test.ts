@@ -12,6 +12,7 @@ const READERS: Record<string, string[]> = {
   stock: ["employee", "manager", "admin"],
   alerts: ["employee", "manager", "admin"],
   products: ["employee", "manager", "admin"],
+  lots: ["employee", "manager", "admin"],
   movements: [],
   referentials: [],
   sensors: [],
