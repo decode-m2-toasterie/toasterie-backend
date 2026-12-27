@@ -30,6 +30,7 @@ test("mesure : acceptée, puis doublon et retard sans effet", async () => {
 
   assert.equal(await send("/sensors/T4/readings", {value: 15, timestamp: at(1)}), 202);
   assert.equal((await last()).value, 15);
+  assert.equal((await getFirestore().doc("stock/hangar_beu-001").get()).get("quantity"), 40);
 });
 
 test("mesure : capteur inconnu, futur et données invalides", async () => {

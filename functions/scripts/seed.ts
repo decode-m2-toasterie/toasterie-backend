@@ -12,8 +12,9 @@ if (!password || password.length < 6) {
   throw new Error("SEED_PASSWORD est requis (6 caractères minimum)");
 }
 
-// « demo- » : jamais un vrai projet.
-initializeApp({projectId: "demo-toasterie"});
+// « demo- » : jamais un vrai projet. Suit le projet de l'émulateur s'il est déjà lancé.
+const projectId = process.env.GCLOUD_PROJECT || process.env.FIREBASE_PROJECT || "demo-toasterie";
+initializeApp({projectId});
 const db = getFirestore();
 
 const SITES = ["hangar", "magasin"];
@@ -107,13 +108,20 @@ async function seedFirestore() {
     SITES.forEach((siteId, i) => {
       const [quantity, minStock, reorderPoint, defaultOrderQuantity] = levels[i];
       const stockId = `${siteId}_${id}`;
+      const lotId = `seed-${stockId}`;
+      batch.set(db.doc(`lots/${lotId}`), {
+        siteId, productId: id, emplacementId: location, code: lotId, originId: lotId,
+        parentLotId: null, supplierId: null, dlc: null, quantity, reserved: 0,
+        status: quantity > 0 ? "actif" : "epuise",
+      });
       batch.set(db.doc(`stock/${stockId}`), {
         siteId, productId: id, productName: name, category, unit, location, active: true,
-        quantity, minStock, reorderPoint, defaultOrderQuantity, updatedAt: now,
+        quantity, reserved: 0, onOrderQty: 0, available: quantity,
+        minStock, reorderPoint, defaultOrderQuantity, updatedAt: now,
       });
-      batch.set(db.doc(`movements/seed-${stockId}`), {
-        siteId, productId: id, type: "entry", quantity, delta: quantity, before: 0,
-        after: quantity, reason: null, comment: "Stock initial (données fictives)",
+      batch.set(db.doc(`movements/${lotId}`), {
+        lotId, siteId, productId: id, type: "reception", quantity, delta: quantity, before: 0,
+        after: quantity, comment: "Stock initial (données fictives)",
         source: "user", actorUid: "seed-manager", createdAt: now,
       });
     });
@@ -122,5 +130,5 @@ async function seedFirestore() {
 }
 
 Promise.all([seedUsers(), seedFirestore()]).then(() => {
-  console.log(`Seed terminé : ${PRODUCTS.length} produits, ${PRODUCTS.length * SITES.length} stocks, ${USERS.length} comptes, ${SENSORS.length} capteurs`);
+  console.log(`Seed terminé : ${PRODUCTS.length} produits, ${PRODUCTS.length * SITES.length} lots, ${PRODUCTS.length * SITES.length} stocks, ${USERS.length} comptes, ${SENSORS.length} capteurs`);
 });

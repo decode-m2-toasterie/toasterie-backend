@@ -1,21 +1,22 @@
 # Modèle Firestore (gestion des stocks)
 
-Écritures par l'API uniquement (Admin SDK). Les clients lisent `stock`, `products` et `alerts` en direct.
+Écritures métier par l'API. Les clients lisent `stock`, `lots`, `products` et `alerts`.
 Rôles : claim `role` du jeton Firebase (`employee`, `manager`, `admin`).
+Le lot porte la quantité. Le stock produit est une projection.
 
 | Document | Champs |
 |---|---|
 | `products/{productId}` | `reference`, `name`, `barcode`, `category`, `unit`, `location`, `usage`, `season`, `active`, `createdAt`, `updatedAt` |
-| `stock/{siteId}_{productId}` | `siteId`, `productId`, `productName`, `category`, `unit`, `location`, `active`, `quantity`, `minStock`, `reorderPoint`, `defaultOrderQuantity`, `updatedAt` |
-| `movements/{Idempotency-Key}` | `siteId`, `productId`, `type`, `quantity` ou `quantityAfter`, `delta`, `before`, `after`, `reason`, `comment`, `source`, `actorUid`, `fingerprint` (interne, détecte une clé réutilisée), `createdAt` |
-| `referentials/{kind}/items/{id}` | `label` ; `kind` = `categories`, `units`, `locations` |
-| `alerts/low-stock_{stockId}` | écrit par `onStockWritten` (à venir) |
+| `lots/{lotId}` | `siteId`, `productId`, `emplacementId`, `code`, `originId`, `parentLotId`, `supplierId`, `dlc`, `quantity`, `reserved`, `status` |
+| `stock/{siteId}_{productId}` | projection : `quantity` = somme des lots actifs, `reserved`, `onOrderQty`, `available`, seuils, `updatedAt` |
+| `movements/{Idempotency-Key}` | `lotId`, `siteId`, `productId`, `type`, `quantity` ou `quantityAfter`, `delta`, `before`, `after`, `actorUid`, `createdAt` |
+| `pertes/{id}` | `lotId`, `quantity`, `reason`, `author` |
+| `sensors/{sensorId}` | dernière mesure. Le stock ne bouge pas |
+| `referentials/{kind}/items/{id}` | `label` |
 
 ## Choix
 
-- **Deux sites** : `hangar` et `magasin`. Une ligne de stock et des seuils par produit et par site.
-- **`reorderPoint`** = seuil de rappel, **`minStock`** = seuil limite. `reorderPoint >= minStock`.
-- **Mouvement immuable**, écrit dans la même transaction que `quantity`. Le stock est la somme des mouvements.
-- **Champs du produit recopiés dans `stock`** : la liste s'affiche sans lire deux collections. L'API les met à jour ensemble.
-- **Lots et DLC reportés** : la V1 gère un total par produit et par site.
-- **En attente des NoCode** : fournisseur et tarif négocié du produit, valeur du stock.
+- **Deux sites** : `hangar` et `magasin`.
+- **Disponible à venir** : magasin = quantité + en commande ; hangar = quantité − réservé + en commande.
+- **Mouvement immuable**, écrit dans la même transaction que le lot et la projection.
+- **Capteur** : dernière mesure seulement.

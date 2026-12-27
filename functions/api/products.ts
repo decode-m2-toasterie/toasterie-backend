@@ -48,7 +48,8 @@ products.post("/products", async (req, res) => {
   for (const siteId of SITES) {
     batch.create(db().doc(`stock/${siteId}_${id}`), {
       siteId, productId: id, productName: name, category, unit, location, active,
-      quantity: 0, minStock: 0, reorderPoint: 0, defaultOrderQuantity: 0, updatedAt: now,
+      quantity: 0, reserved: 0, onOrderQty: 0, available: 0,
+      minStock: 0, reorderPoint: 0, defaultOrderQuantity: 0, updatedAt: now,
     });
   }
   await batch.commit().catch(firestoreError);
