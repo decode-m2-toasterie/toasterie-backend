@@ -20,7 +20,7 @@ const app = express();
 app.disable("x-powered-by");
 
 app.use(OpenApiValidator.middleware({
-  apiSpec: path.join(__dirname, "../../openapi.yaml") /* depuis lib/api */,
+  apiSpec: path.join(__dirname, "../../openapi.stock.yaml") /* depuis lib/api */,
   validateSecurity: {handlers: {bearerAuth}},
   validateResponses: true,
 }));

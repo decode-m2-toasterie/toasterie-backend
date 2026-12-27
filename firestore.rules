@@ -20,6 +20,9 @@ service cloud.firestore {
     match /products/{id} {
       allow read: if isStaff();
     }
+    match /lots/{id} {
+      allow read: if isStaff();
+    }
 
     // Lock down by default until collection rules are added.
     match /{document=**} {

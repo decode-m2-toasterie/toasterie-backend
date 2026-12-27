@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-// Sans x-roles dans openapi.yaml, la route est refusée à tous.
+// Sans x-roles dans le contrat OpenAPI, la route est refusée à tous.
 export async function bearerAuth(req: Request): Promise<boolean> {
   const token = req.get("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) throw new ApiError(401, "unauthenticated");
