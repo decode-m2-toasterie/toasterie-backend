@@ -16,7 +16,7 @@ Lire ces pages dans Notion avant d’écrire du code métier. La bienveillance p
 
 ## Runtime actuel
 
-- `functions/openapi.yaml` et `MODELE_FIRESTORE.md` décrivent la V1.
-- Le validateur lit encore `openapi.yaml`.
-- Ne pas traiter la V1 comme le métier cible.
+- Le validateur lit `functions/openapi.stock.yaml` (`0.3.0`).
+- `functions/openapi.yaml` reste le brouillon V1.
+- Lots, projection de stock, mouvements et pertes sont branchés. Propositions, bons et livraisons restent à coder.
 - Projets : `toasterie-dev`, `toasterie-prod`, local `demo-toasterie`.
