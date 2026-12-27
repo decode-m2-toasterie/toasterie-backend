@@ -1,0 +1,424 @@
+openapi: 3.0.3
+info:
+  title: Toasterie Partner API (brouillon)
+  version: 0.3.0
+  description: |
+    Contrat Stock → Négociation et webhooks Négociation → Stock.
+    Source de vérité métier : documentation Stock dans Notion.
+    Non co-signé : les chemins restent indicatifs jusqu'au jalon J3.
+    Négociation s'authentifie par clé d'API. Les webhooks sont signés HMAC.
+    Aucune donnée personnelle. Pas de jeton Firebase utilisateur.
+    Runtime : cette spécification n'est pas encore branchée. L'API `partner` n'est pas codée.
+servers:
+  - url: https://europe-west9-toasterie-prod.cloudfunctions.net/partner
+    description: "Production prévue. En local : http://127.0.0.1:5001/demo-toasterie/europe-west9/partner"
+security:
+  - apiKey: []
+tags:
+  - name: Stock
+  - name: Consommation
+  - name: Livraisons
+  - name: Achats
+  - name: Previsions
+  - name: Webhooks
+paths:
+  /v1/stocks:
+    get:
+      tags: [Stock]
+      summary: Stock produit par article et par site
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+        - $ref: "#/components/parameters/ProductId"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page de stocks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/consumptions:
+    get:
+      tags: [Consommation]
+      summary: Consommation par article et par période
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+        - $ref: "#/components/parameters/SiteId"
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page de consommations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsumptionPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/deliveries:
+    get:
+      tags: [Livraisons]
+      summary: Livraisons, écarts, retard, transport, conformité
+      parameters:
+        - name: supplierId
+          in: query
+          schema: {type: string}
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/DeliveryStatus"
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page de livraisons
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/purchase-proposals:
+    get:
+      tags: [Achats]
+      summary: Bons du hangar déjà validés, statut émis
+      description: Une proposition encore en brouillon n'est pas exposée.
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [emis]}
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page de bons
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseProposalPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/forecasts:
+    get:
+      tags: [Previsions]
+      summary: Prévisions et point de commande
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+        - $ref: "#/components/parameters/SiteId"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page de prévisions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ForecastPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/supplier-reliability:
+    get:
+      tags: [Livraisons]
+      summary: Fiabilité fournisseur, calculée sur les réceptions clôturées
+      parameters:
+        - name: supplierId
+          in: query
+          schema: {type: string}
+      responses:
+        "200":
+          description: Indicateurs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReliabilityPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/webhooks/deliveries:
+    post:
+      tags: [Webhooks]
+      summary: Négociation transmet la livraison d'un bon du hangar
+      security:
+        - webhookSignature: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryNotice"
+      responses:
+        "202": {description: Accepté, ou déjà traité}
+        "401": {description: Signature invalide}
+  /v1/webhooks/transport:
+    post:
+      tags: [Webhooks]
+      summary: Événement de transport
+      security:
+        - webhookSignature: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransportNotice"
+      responses:
+        "202": {description: Accepté, ou déjà traité}
+        "401": {description: Signature invalide}
+  /v1/webhooks/prices:
+    post:
+      tags: [Webhooks]
+      summary: Tarif nouvellement en vigueur
+      security:
+        - webhookSignature: []
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PriceNotice"
+      responses:
+        "202": {description: Accepté, ou déjà traité}
+        "401": {description: Signature invalide}
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: HMAC du corps, avec horodatage. Fenêtre de rejeu 5 minutes.
+  parameters:
+    SiteId:
+      name: siteId
+      in: query
+      schema: {type: string, enum: [hangar, magasin]}
+    ProductId:
+      name: productId
+      in: query
+      schema: {type: string}
+    PageSize:
+      name: page_size
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    Cursor:
+      name: cursor
+      in: query
+      schema: {type: string}
+    EventId:
+      name: X-Event-Id
+      in: header
+      required: true
+      schema: {type: string}
+  responses:
+    Unauthorized:
+      description: Clé absente ou invalide
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+    DeliveryStatus:
+      type: string
+      enum: [prevue, en_retard, en_controle, soldee, annulee]
+    TransportType:
+      type: string
+      enum: [pris_en_charge, en_transit, arrive, incident]
+    TransportEvent:
+      type: object
+      required: [at, type, label]
+      properties:
+        at: {type: string, format: date-time}
+        type: {$ref: "#/components/schemas/TransportType"}
+        label: {type: string}
+    Stock:
+      type: object
+      required: [siteId, productId, quantity, reserved, onOrderQty, available]
+      properties:
+        siteId: {type: string, enum: [hangar, magasin]}
+        productId: {type: string}
+        quantity: {type: number, description: Somme des lots actifs}
+        reserved: {type: number}
+        onOrderQty: {type: number}
+        available: {type: number, description: "Magasin qty+onOrder. Hangar qty-reserved+onOrder"}
+        minStock: {type: number}
+        reorderPoint: {type: number}
+        updatedAt: {type: string, format: date-time}
+    StockPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Stock"}
+        next_cursor: {type: string, nullable: true}
+    Consumption:
+      type: object
+      required: [siteId, productId, from, to, quantity]
+      properties:
+        siteId: {type: string, enum: [hangar, magasin]}
+        productId: {type: string}
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        quantity: {type: number}
+    ConsumptionPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Consumption"}
+        next_cursor: {type: string, nullable: true}
+    DeliveryLine:
+      type: object
+      properties:
+        productId: {type: string}
+        orderedQty: {type: number}
+        receivedQty: {type: number}
+        issue: {type: string, enum: [acceptee, refusee, manquante]}
+        reason: {type: string}
+    Delivery:
+      type: object
+      required: [id, status, promisedAt, lines]
+      properties:
+        id: {type: string}
+        bonId: {type: string}
+        source: {type: string, enum: [interne, contrat]}
+        status: {$ref: "#/components/schemas/DeliveryStatus"}
+        promisedAt: {type: string, format: date-time}
+        supplierId: {type: string}
+        price: {type: number, nullable: true}
+        lines:
+          type: array
+          items: {$ref: "#/components/schemas/DeliveryLine"}
+        transportEvents:
+          type: array
+          items: {$ref: "#/components/schemas/TransportEvent"}
+    DeliveryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Delivery"}
+        next_cursor: {type: string, nullable: true}
+    PurchaseProposal:
+      type: object
+      required: [id, siteId, status, lines]
+      properties:
+        id: {type: string}
+        siteId: {type: string, enum: [hangar]}
+        status: {type: string, enum: [emis]}
+        lines:
+          type: array
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: {type: string}
+              quantity: {type: number}
+    PurchaseProposalPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/PurchaseProposal"}
+        next_cursor: {type: string, nullable: true}
+    Forecast:
+      type: object
+      properties:
+        siteId: {type: string, enum: [hangar, magasin]}
+        productId: {type: string}
+        reorderPoint: {type: number}
+        horizonDays: {type: integer}
+        quantity: {type: number}
+    ForecastPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Forecast"}
+        next_cursor: {type: string, nullable: true}
+    Reliability:
+      type: object
+      properties:
+        supplierId: {type: string}
+        onTimeRate: {type: number}
+        serviceRate: {type: number}
+        discrepancyCount: {type: integer}
+    ReliabilityPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Reliability"}
+    DeliveryNotice:
+      type: object
+      required: [bonId, promisedAt, quantity, price, supplierId]
+      properties:
+        bonId: {type: string}
+        promisedAt: {type: string, format: date-time}
+        quantity: {type: number}
+        price: {type: number}
+        supplierId: {type: string}
+        place: {type: string}
+        lines:
+          type: array
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: {type: string}
+              quantity: {type: number}
+    TransportNotice:
+      type: object
+      required: [deliveryId, at, type, label]
+      properties:
+        deliveryId: {type: string}
+        at: {type: string, format: date-time}
+        type: {$ref: "#/components/schemas/TransportType"}
+        label: {type: string}
+    PriceNotice:
+      type: object
+      required: [supplierId, productId, price, effectiveFrom]
+      properties:
+        supplierId: {type: string}
+        productId: {type: string}
+        price: {type: number}
+        packSize: {type: number}
+        minOrderQty: {type: number}
+        leadTimeDays: {type: integer}
+        effectiveFrom: {type: string, format: date}
+        effectiveTo: {type: string, format: date, nullable: true}
